@@ -328,15 +328,149 @@ function DocToolbar({
   onContentChange: (html: string) => void;
 }) {
   const [isListening, setIsListening] = useState(false);
+  const [activeFont, setActiveFont] = useState("Arial");
+  const [activeFontSize, setActiveFontSize] = useState("16px");
   const recognitionRef = useRef<any>(null);
+  const savedRangeRef = useRef<Range | null>(null);
 
+  // Continuously save the last valid selection inside the editor
   useEffect(() => {
+    const handleSelectionChange = () => {
+      const editor = editorRef.current;
+      const selection = window.getSelection();
+      if (!editor || !selection || selection.rangeCount === 0) return;
+
+      const range = selection.getRangeAt(0);
+      if (editor.contains(range.commonAncestorContainer)) {
+        savedRangeRef.current = range.cloneRange();
+
+        // Keep dropdowns synced with the cursor's current font
+        const node = range.startContainer;
+        const el = node.nodeType === Node.ELEMENT_NODE
+          ? (node as HTMLElement)
+          : node.parentElement;
+        if (el) {
+          const computed = window.getComputedStyle(el);
+          const primaryFont = computed.fontFamily.split(",")[0].replace(/['"]/g, "").trim();
+          const knownFonts = ["Arial", "Times New Roman", "Georgia", "Courier New", "Verdana", "Trebuchet MS"];
+          const matchedFont = knownFonts.find((f) => f.toLowerCase() === primaryFont.toLowerCase());
+          if (matchedFont) setActiveFont(matchedFont);
+
+          const pxSize = `${Math.round(parseFloat(computed.fontSize))}px`;
+          const knownSizes = ["12px", "14px", "16px", "18px", "20px", "24px", "32px"];
+          if (knownSizes.includes(pxSize)) setActiveFontSize(pxSize);
+        }
+      }
+    };
+
+    document.addEventListener("selectionchange", handleSelectionChange);
     return () => {
+      document.removeEventListener("selectionchange", handleSelectionChange);
       if (recognitionRef.current) {
         recognitionRef.current.stop();
       }
     };
-  }, []);
+  }, [editorRef]);
+
+  const restoreSelection = (): Selection | null => {
+    const editor = editorRef.current;
+    if (!editor) return null;
+
+    editor.focus();
+    const selection = window.getSelection();
+    if (!selection) return null;
+
+    if (savedRangeRef.current && editor.contains(savedRangeRef.current.commonAncestorContainer)) {
+      selection.removeAllRanges();
+      selection.addRange(savedRangeRef.current);
+    } else if (selection.rangeCount === 0 || !editor.contains(selection.anchorNode)) {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+
+    return selection;
+  };
+
+  const applyInlineStyle = (styleProp: "fontFamily" | "fontSize", value: string) => {
+    const editor = editorRef.current;
+    const selection = restoreSelection();
+    if (!editor || !selection || selection.rangeCount === 0) return;
+
+    const range = selection.getRangeAt(0);
+
+    // Case 1: Cursor only (no highlighted text) -> insert a styled span for upcoming typing
+    if (range.collapsed) {
+      const span = document.createElement("span");
+      span.style[styleProp] = value;
+      const zwsp = document.createTextNode("\u200B");
+      span.appendChild(zwsp);
+
+      range.insertNode(span);
+      const newRange = document.createRange();
+      newRange.setStart(zwsp, 1);
+      newRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(newRange);
+      savedRangeRef.current = newRange.cloneRange();
+      onContentChange(editor.innerHTML);
+      return;
+    }
+
+    // Case 2: Text is highlighted -> apply across single or multi-block selections cleanly
+    document.execCommand("styleWithCSS", false, "false");
+    if (styleProp === "fontFamily") {
+      document.execCommand("fontName", false, "__TEMP_FONT__");
+      const fonts = Array.from(editor.querySelectorAll('font[face="__TEMP_FONT__"]'));
+      const createdSpans: HTMLSpanElement[] = [];
+
+      fonts.forEach((fontEl) => {
+        const span = document.createElement("span");
+        span.style.fontFamily = value;
+        while (fontEl.firstChild) {
+          span.appendChild(fontEl.firstChild);
+        }
+        fontEl.parentNode?.replaceChild(span, fontEl);
+        createdSpans.push(span);
+      });
+
+      if (createdSpans.length > 0) {
+        const newRange = document.createRange();
+        newRange.setStartBefore(createdSpans[0]);
+        newRange.setEndAfter(createdSpans[createdSpans.length - 1]);
+        selection.removeAllRanges();
+        selection.addRange(newRange);
+        savedRangeRef.current = newRange.cloneRange();
+      }
+    } else {
+      document.execCommand("fontSize", false, "7");
+      const fonts = Array.from(editor.querySelectorAll('font[size="7"]'));
+      const createdSpans: HTMLSpanElement[] = [];
+
+      fonts.forEach((fontEl) => {
+        const span = document.createElement("span");
+        span.style.fontSize = value;
+        while (fontEl.firstChild) {
+          span.appendChild(fontEl.firstChild);
+        }
+        fontEl.parentNode?.replaceChild(span, fontEl);
+        createdSpans.push(span);
+      });
+
+      if (createdSpans.length > 0) {
+        const newRange = document.createRange();
+        newRange.setStartBefore(createdSpans[0]);
+        newRange.setEndAfter(createdSpans[createdSpans.length - 1]);
+        selection.removeAllRanges();
+        selection.addRange(newRange);
+        savedRangeRef.current = newRange.cloneRange();
+      }
+    }
+
+    onContentChange(editor.innerHTML);
+  };
 
   const keepFocus = (e: React.MouseEvent | React.TouchEvent) => {
     e.preventDefault();
@@ -365,7 +499,6 @@ function DocToolbar({
 
     const blocks = getSelectedBlockElements(editor);
 
-    // 1. Switching to BULLET or NUMBERED list
     if (targetType === "bullet" || targetType === "numbered") {
       const cmd = targetType === "bullet" ? "insertUnorderedList" : "insertOrderedList";
       const taskBlocks = blocks.filter((b) => b.classList.contains("samsung-task-item"));
@@ -405,7 +538,6 @@ function DocToolbar({
       return;
     }
 
-    // 2. Switching to CHECKLIST (from plain text, bullet list, numbered list, or toggling off)
     if (blocks.length === 0) {
       const taskEl = createTaskItemElement("<br/>", false);
       editor.appendChild(taskEl);
@@ -527,9 +659,7 @@ function DocToolbar({
     recognition.interimResults = false;
     recognition.lang = navigator.language || "en-US";
 
-    recognition.onstart = () => {
-      setIsListening(true);
-    };
+    recognition.onstart = () => setIsListening(true);
 
     recognition.onresult = (event: any) => {
       let finalTranscript = "";
@@ -572,13 +702,8 @@ function DocToolbar({
       }
     };
 
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
 
     recognitionRef.current = recognition;
     recognition.start();
@@ -619,7 +744,16 @@ function DocToolbar({
         {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
       </button>
       <div className="h-4 w-[1px] bg-slate-300 mx-1" />
-      <select onChange={(e) => execCmd('fontName', e.target.value)} className="bg-white border border-slate-200 text-xs rounded px-2 py-1 outline-none hover:border-slate-300 cursor-pointer max-w-[90px] sm:max-w-none" defaultValue="Arial" title="Font Family">
+      <select
+        value={activeFont}
+        onChange={(e) => {
+          const font = e.target.value;
+          setActiveFont(font);
+          applyInlineStyle("fontFamily", font);
+        }}
+        className="bg-white border border-slate-200 text-xs rounded px-2 py-1 outline-none hover:border-slate-300 cursor-pointer max-w-[90px] sm:max-w-none"
+        title="Font Family"
+      >
         <option value="Arial">Arial</option>
         <option value="Times New Roman">Times New Roman</option>
         <option value="Georgia">Georgia</option>
@@ -628,17 +762,13 @@ function DocToolbar({
         <option value="Trebuchet MS">Trebuchet MS</option>
       </select>
       <select 
+        value={activeFontSize}
         onChange={(e) => {
-          const selection = window.getSelection();
-          if (!selection || selection.rangeCount === 0) return;
-          const parentEl = selection.anchorNode?.parentElement;
-          if (parentEl) {
-            (parentEl as HTMLElement).style.fontSize = e.target.value;
-            if (editorRef.current) onContentChange(editorRef.current.innerHTML);
-          }
+          const size = e.target.value;
+          setActiveFontSize(size);
+          applyInlineStyle("fontSize", size);
         }} 
         className="bg-white border border-slate-200 text-xs rounded px-2 py-1 outline-none hover:border-slate-300 cursor-pointer" 
-        defaultValue="16px" 
         title="Font Size"
       >
         <option value="12px">12px</option>
