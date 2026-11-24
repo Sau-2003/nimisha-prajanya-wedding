@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { 
   CheckCircle2, CalendarDays, MapPin, Plus, X, Pencil, Trash2, 
-  LayoutDashboard, Search, FileText, Users, Store, CheckSquare, 
-  Loader2, Wallet, ShoppingBag, Utensils, Gift, Layers, Sparkles,
-  Eye, EyeOff
+  LayoutDashboard, Search, FileText, Users, CheckSquare, 
+  Loader2, Wallet, Utensils, Gift, Layers, Sparkles,
+  Eye, EyeOff, FileSpreadsheet, ExternalLink
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { differenceInDays, differenceInWeeks, format, parseISO } from "date-fns";
@@ -462,10 +462,27 @@ export default function Dashboard() {
 
       <Card className="shadow-sm border-slate-200">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
-          <CardTitle className="flex items-center gap-2 text-xl"><CheckCircle2 className="text-emerald-600" /> Event Schedule</CardTitle>
-          <button onClick={handleOpenAddModal} className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-sm w-full sm:w-auto">
-            <Plus className="w-4 h-4" /> Add Event
-          </button>
+          <CardTitle className="flex items-center gap-2 text-xl">
+            <CheckCircle2 className="text-emerald-600" /> Event Schedule
+          </CardTitle>
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+            <a
+              href="https://docs.google.com/spreadsheets/d/15tcLrRJ9IQsnU44IP0qZXWXhyzLb9m2FtssQ7j40SGo/edit?pli=1&gid=0#gid=0"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-1.5 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 hover:border-emerald-400 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors flex-1 sm:flex-none"
+            >
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>Tasks</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-70" />
+            </a>
+            <button
+              onClick={handleOpenAddModal}
+              className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-sm font-medium transition-colors flex-1 sm:flex-none"
+            >
+              <Plus className="w-4 h-4" /> Add Event
+            </button>
+          </div>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4 p-4 pt-0">
           {events.map((evt, idx) => (

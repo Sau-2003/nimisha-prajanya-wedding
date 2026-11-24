@@ -5,8 +5,32 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import {LayoutDashboard,FileText,
-Gem,CalendarHeart,ClipboardList,Gift,ShoppingBag,Package,Flame,Users,IndianRupee,Menu,X,BookIcon,CalendarClock,Handshake,SquareMenu,Search,ArrowUpDown,Folders,LogOut,ShieldCheck,} from "lucide-react";
+import {
+  LayoutDashboard,
+  FileText,
+  Gem,
+  CalendarHeart,
+  ClipboardList,
+  Gift,
+  ShoppingBag,
+  Package,
+  Flame,
+  Users,
+  IndianRupee,
+  Menu,
+  X,
+  BookIcon,
+  CalendarClock,
+  Handshake,
+  SquareMenu,
+  Search,
+  ArrowUpDown,
+  Folders,
+  LogOut,
+  ShieldCheck,
+  FileSpreadsheet,
+  ExternalLink,
+} from "lucide-react";
 import { DressIcon } from "@phosphor-icons/react";
 
 import { supabase } from "@/lib/supabase";
@@ -19,9 +43,9 @@ const mainNav = [
   { name: "Vendors", href: "/vendors", icon: Handshake },
   { name: "Documents", href: "/documents", icon: FileText },
   { name: "Budget", href: "/budget", icon: IndianRupee, requiresBudget: true },
-  { name: "Global Task Board", href: "/global_task_board", icon: ClipboardList }, 
+  { name: "Global Task Board", href: "/global_task_board", icon: ClipboardList },
   { name: "Guests", href: "/guests", icon: Users },
-  { name: "Menu", href: "/menu", icon: SquareMenu }, 
+  { name: "Menu", href: "/menu", icon: SquareMenu },
   { name: "Notes", href: "/notes", icon: BookIcon },
   { name: "Task Schedule", href: "/task-schedule", icon: CalendarClock },
   { name: "Puja Items", href: "/puja_items", icon: Flame },
@@ -53,6 +77,9 @@ export const defaultEvents = [
   { name: "Vidai", date: "2027-02-01", link: "/events/vidai", color: "bg-pink-400" },
 ];
 
+const GOOGLE_SHEET_URL =
+  "https://docs.google.com/spreadsheets/d/15tcLrRJ9IQsnU44IP0qZXWXhyzLb9m2FtssQ7j40SGo/edit?pli=1&gid=0#gid=0";
+
 export default function Sidebar() {
   const pathname = usePathname();
 
@@ -61,7 +88,7 @@ export default function Sidebar() {
   const [hasBudgetAccess, setHasBudgetAccess] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  
+
   const [mainSortOrder, setMainSortOrder] = useState("recommended");
   const [eventSortOrder, setEventSortOrder] = useState("date"); // Changed default to 'date'
 
@@ -71,44 +98,51 @@ export default function Sidebar() {
   // --- Authentication / Admin Check & Event Fetching ---
   useEffect(() => {
     const getUserInfo = async () => {
-    try {
-      // 1. Fast local check first (doesn't fail when offline)
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setEmail(session.user.email ?? "");
-        return;
-      }
+      try {
+        // 1. Fast local check first (doesn't fail when offline)
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session?.user) {
+          setEmail(session.user.email ?? "");
+          return;
+        }
 
-      // 2. Fallback to network verification
-      const { data: { user }, error } = await supabase.auth.getUser();
-      if (!error && user) {
-        setEmail(user.email ?? "");
+        // 2. Fallback to network verification
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
+        if (!error && user) {
+          setEmail(user.email ?? "");
+        }
+      } catch {
+        setEmail("");
       }
-    } catch {
-      setEmail("");
-    }
-  };
+    };
 
     const fetchEvents = async () => {
       const { data, error } = await supabase.from("events").select("*");
-      
+
       let combinedEvents = [...defaultEvents];
 
       if (!error && data) {
         // Find default events that have been saved to DB and remove them so they aren't duplicated
-        const dbEventLinks = data.map(evt => evt.link);
-        const untouchedDefaults = defaultEvents.filter(evt => !dbEventLinks.includes(evt.link));
+        const dbEventLinks = data.map((evt) => evt.link);
+        const untouchedDefaults = defaultEvents.filter(
+          (evt) => !dbEventLinks.includes(evt.link)
+        );
 
         combinedEvents = [...untouchedDefaults, ...data];
       }
 
       const mappedEvents: EventNavItem[] = combinedEvents.map((evt) => ({
         name: evt.name,
-        href: evt.link || `/events/${evt.name.toLowerCase().replace(/\s+/g, '-')}`,
+        href: evt.link || `/events/${evt.name.toLowerCase().replace(/\s+/g, "-")}`,
         color: evt.color || "bg-emerald-500",
         date: evt.date || "9999-12-31", // Fallback for dateless events so they go to the bottom
       }));
-      
+
       setEventNav(mappedEvents);
     };
 
@@ -198,14 +232,14 @@ export default function Sidebar() {
         } md:translate-x-0`}
       >
         <div className="p-6 flex-1 overflow-y-auto">
-          <button
-            onClick={() => setIsOpen(false)}
-            className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 md:hidden"
-          >
-            <X className="w-5 h-5" />
-          </button>
-
-          <div className="mb-6 mt-4 md:mt-0 w-full flex flex-col items-center justify-center">
+          {/* Logo & Mobile Close Button */}
+          <div className="relative mb-4 mt-2 md:mt-0 w-full flex flex-col items-center justify-center">
+            <button
+              onClick={() => setIsOpen(false)}
+              className="absolute -top-2 -right-2 p-2 text-slate-400 hover:text-slate-600 md:hidden"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <Image
               src="/logo.png"
               alt="Wedding Logo"
@@ -213,28 +247,45 @@ export default function Sidebar() {
               height={64}
               className="w-16 h-16 object-contain"
             />
-             <p className="text-xs text-slate-400 tracking-widest uppercase mt-3">
-               Nimisha & Prajanya
-             </p>
-           </div>
+            <p className="text-xs text-slate-400 tracking-widest uppercase mt-3">
+              Nimisha & Prajanya
+            </p>
+          </div>
 
-          <div className="relative w-full mb-8">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search everything..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-slate-800"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          {/* Search Bar & Google Sheet Button */}
+          <div className=" top-0 z-20 bg-white dark:bg-slate-950 -mx-6 px-6 py-3 mb-5 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="relative w-full">
+              <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search everything..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-slate-800"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <a
+              href="https://docs.google.com/spreadsheets/d/15tcLrRJ9IQsnU44IP0qZXWXhyzLb9m2FtssQ7j40SGo/edit?pli=1&gid=0#gid=0"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setIsOpen(false)}
+              className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-0.005 py-2.5 rounded-xl text-sm font-medium transition-colors flex-1 sm:flex-none"
+            >
+              <span className="flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-white shrink-0" />
+                <span>Tasks</span>
+              </span>
+              <ExternalLink className="w-3.5 h-3.5 text-white shrink-0" />
+            </a>
           </div>
 
           {(filteredMainNav.length > 0 || searchQuery) && (
@@ -243,8 +294,11 @@ export default function Sidebar() {
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                   <Folders className="w-3.5 h-3.5" /> Main Functions
                 </div>
-                
-                <div className="relative w-6 h-6 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors shrink-0" title="Sort Main Functions">
+
+                <div
+                  className="relative w-6 h-6 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors shrink-0"
+                  title="Sort Main Functions"
+                >
                   <ArrowUpDown className="w-3 h-3 text-slate-500" />
                   <select
                     value={mainSortOrder}
@@ -260,7 +314,9 @@ export default function Sidebar() {
 
               <nav className="space-y-1">
                 {filteredMainNav.length === 0 && (
-                  <p className="text-xs text-slate-400 text-center py-2">No functions found</p>
+                  <p className="text-xs text-slate-400 text-center py-2">
+                    No functions found
+                  </p>
                 )}
                 {filteredMainNav.map((item) => {
                   const isActive = pathname === item.href;
@@ -308,7 +364,10 @@ export default function Sidebar() {
                   <CalendarHeart className="w-3.5 h-3.5" /> Wedding Events
                 </div>
 
-                <div className="relative w-6 h-6 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors shrink-0" title="Sort Wedding Events">
+                <div
+                  className="relative w-6 h-6 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors shrink-0"
+                  title="Sort Wedding Events"
+                >
                   <ArrowUpDown className="w-3 h-3 text-slate-500" />
                   <select
                     value={eventSortOrder}
@@ -324,7 +383,9 @@ export default function Sidebar() {
 
               <nav className="space-y-1">
                 {filteredEventNav.length === 0 && (
-                  <p className="text-xs text-slate-400 text-center py-2">No events found</p>
+                  <p className="text-xs text-slate-400 text-center py-2">
+                    No events found
+                  </p>
                 )}
                 {filteredEventNav.map((item) => (
                   <Link
@@ -358,7 +419,10 @@ export default function Sidebar() {
             {email ? (
               <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 p-2 rounded-xl shadow-sm">
                 <div className="flex items-center gap-2.5 overflow-hidden">
-                  <span className="text-xs font-semibold text-slate-700 truncate" title={email}>
+                  <span
+                    className="text-xs font-semibold text-slate-700 truncate"
+                    title={email}
+                  >
                     {email}
                   </span>
                 </div>
