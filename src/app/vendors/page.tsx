@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { 
   Plus, CheckCircle2, Trash2, Phone, Pencil, Handshake, 
   X, Link as LinkIcon, ChevronUp, ChevronDown, Pin, 
-  Search, List, FileText, Image as ImageIcon, Upload, Loader2 
+  MessageCircle, Search, List, FileText, Image as ImageIcon, Upload, Loader2 
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useVendors } from "@/hooks/useVendors";
@@ -25,7 +25,16 @@ interface AttachedFile {
 interface ContactPerson {
   name: string;
   phone: string;
+  whatsapp: string;
+  sameAsPhone: boolean;
 }
+
+const emptyContact: ContactPerson = {
+  name: "",
+  phone: "",
+  whatsapp: "",
+  sameAsPhone: true,
+};
 
 interface VendorOption {
   id: string;
@@ -146,6 +155,16 @@ const renderTextWithLinks = (text: string) => {
   );
 };
 
+const getWhatsAppUrl = (phone: string) => {
+  let digits = phone.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = `91${digits.slice(1)}`;
+  } else if (digits.length === 10) {
+    digits = `91${digits}`;
+  }
+  return `https://wa.me/${digits}`;
+};
+
 function VendorsTracker() {
   const { dbVendors, loading: vendorsLoading, fetchData: fetchVendors } = useVendors();
 
@@ -169,7 +188,7 @@ function VendorsTracker() {
   const [newOptionName, setNewOptionName] = useState("");
   const [newOptionStatus, setNewOptionStatus] = useState<BookingStatus>("Not Started");
   const [newEstimatedCost, setNewEstimatedCost] = useState<string>("");
-  const [newContacts, setNewContacts] = useState<ContactPerson[]>([{ name: "", phone: "" }]);
+  const [newContacts, setNewContacts] = useState<ContactPerson[]>([{ ...emptyContact }]);
   const [newLinks, setNewLinks] = useState("");
   const [newComments, setNewComments] = useState("");
   const [newAttachedPdfs, setNewAttachedPdfs] = useState<AttachedFile[]>([]);
@@ -178,7 +197,7 @@ function VendorsTracker() {
   const [editingOptionId, setEditingOptionId] = useState<string | null>(null);
   const [editOptionName, setEditOptionName] = useState("");
   const [editEstimatedCost, setEditEstimatedCost] = useState<string>("");
-  const [editContacts, setEditContacts] = useState<ContactPerson[]>([{ name: "", phone: "" }]);
+  const [editContacts, setEditContacts] = useState<ContactPerson[]>([{ ...emptyContact }]);
   const [editLinks, setEditLinks] = useState("");
   const [editComments, setEditComments] = useState("");
   const [editOptionStatus, setEditOptionStatus] = useState<BookingStatus>("Not Started"); 
@@ -246,9 +265,18 @@ function VendorsTracker() {
       let matches: VendorOption[] = dbVendors
         ?.filter((v) => v.category === categoryName)
         .map((v: any) => {
-          const processedContacts = (v.contact_numbers || []).map((phone: string, idx: number) => {
-            const name = (v.contact_names && v.contact_names[idx]) ? v.contact_names[idx] : "";
-            return { phone, name };
+          const maxContacts = Math.max(
+            (v.contact_numbers || []).length,
+            (v.whatsapp_numbers || []).length
+          );
+
+          const processedContacts: ContactPerson[] = Array.from({ length: maxContacts }, (_, idx) => {
+            const phone = v.contact_numbers?.[idx] || "";
+            const name = v.contact_names?.[idx] || "";
+            const hasWhatsappCol = Array.isArray(v.whatsapp_numbers);
+            const whatsapp = hasWhatsappCol ? (v.whatsapp_numbers[idx] || "") : phone;
+            const sameAsPhone = !hasWhatsappCol || (phone !== "" && whatsapp === phone);
+            return { name, phone, whatsapp, sameAsPhone };
           });
 
           return {
@@ -273,7 +301,12 @@ function VendorsTracker() {
             opt.status.toLowerCase().includes(query) ||
             opt.links?.toLowerCase().includes(query) ||
             opt.comments?.toLowerCase().includes(query) ||
-            opt.contacts?.some(c => c.name.toLowerCase().includes(query) || c.phone.toLowerCase().includes(query))
+            opt.contacts?.some(
+              (c) =>
+                c.name.toLowerCase().includes(query) ||
+                c.phone.toLowerCase().includes(query) ||
+                c.whatsapp.toLowerCase().includes(query)
+            )
           );
         }
       }
@@ -284,7 +317,7 @@ function VendorsTracker() {
       const hasConfirmed = confirmedOptions.length > 0;
       
       const isManuallyPinned = pinnedCategoriesList.includes(categoryName);
-      const isPinned = isManuallyPinned || hasConfirmed; 
+      const isPinned = isManuallyPinned;
 
       return {
         name: categoryName,
@@ -301,24 +334,43 @@ function VendorsTracker() {
     });
   }, [orderedCategories, dbVendors, pinnedCategoriesList, searchQuery]);
 
-  const pinnedGroup = useMemo(() => rawDisplayCategories.filter(c => c.isPinned), [rawDisplayCategories]);
+  const pinnedGroup = useMemo(
+    () => rawDisplayCategories.filter((c) => c.isPinned),
+    [rawDisplayCategories]
+  );
+
   const unpinnedGroup = useMemo(() => {
-    const unpinned = rawDisplayCategories.filter(c => !c.isPinned);
-    const withOptions = unpinned.filter(c => c.options.length > 0);
-    const withoutOptions = unpinned.filter(c => c.options.length === 0);
+    const unpinned = rawDisplayCategories.filter((c) => !c.isPinned);
+    const withOptions = unpinned.filter((c) => c.options.length > 0);
+    const withoutOptions = unpinned.filter((c) => c.options.length === 0);
     return [...withOptions, ...withoutOptions];
   }, [rawDisplayCategories]);
-  const displayCategories = useMemo(() => [...pinnedGroup, ...unpinnedGroup], [pinnedGroup, unpinnedGroup]);
-  const currentCategoryData = useMemo(() => displayCategories.find((c) => c.name === editingCategory), [displayCategories, editingCategory]);
 
-  const inProgressCategories = useMemo(() => displayCategories.filter(c => !c.hasConfirmed), [displayCategories]);
-  const completedCategories = useMemo(() => displayCategories.filter(c => c.hasConfirmed), [displayCategories]);
-  
+  const displayCategories = useMemo(
+    () => [...pinnedGroup, ...unpinnedGroup],
+    [pinnedGroup, unpinnedGroup]
+  );
+
+  const currentCategoryData = useMemo(
+    () => displayCategories.find((c) => c.name === editingCategory),
+    [displayCategories, editingCategory]
+  );
+
+  const inProgressCategories = useMemo(
+    () => displayCategories.filter((c) => !c.hasConfirmed),
+    [displayCategories]
+  );
+
+  const completedCategories = useMemo(
+    () => displayCategories.filter((c) => c.hasConfirmed),
+    [displayCategories]
+  );
+
   const currentTabCategories = useMemo(() => {
-    if (activeTab === 'all') return displayCategories;
+    if (activeTab === 'all') return [...completedCategories, ...inProgressCategories];
     if (activeTab === 'in_progress') return inProgressCategories;
     return completedCategories;
-  }, [activeTab, displayCategories, inProgressCategories, completedCategories]);
+  }, [activeTab, inProgressCategories, completedCategories]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, isEdit: boolean = false) => {
     const files = e.target.files;
@@ -497,7 +549,7 @@ function VendorsTracker() {
     setNewOptionName("");
     setNewOptionStatus("Not Started");
     setNewEstimatedCost("");
-    setNewContacts([{ name: "", phone: "" }]);
+    setNewContacts([{ ...emptyContact }]);
     setNewLinks("");
     setNewComments("");
     setNewAttachedPdfs([]);
@@ -509,9 +561,14 @@ function VendorsTracker() {
   const handleAddOption = async () => {
     if (!newOptionName.trim() || !editingCategory) return;
     
-    const validContacts = newContacts.filter(c => c.phone.trim() !== "");
-    const phones = validContacts.map(c => c.phone.trim());
-    const names = validContacts.map(c => c.name.trim());
+    const validContacts = newContacts.filter(
+      (c) => c.phone.trim() !== "" || (!c.sameAsPhone && c.whatsapp.trim() !== "")
+    );
+    const phones = validContacts.map((c) => c.phone.trim());
+    const names = validContacts.map((c) => c.name.trim());
+    const whatsapps = validContacts.map((c) =>
+      c.sameAsPhone ? c.phone.trim() : c.whatsapp.trim()
+    );
     
     const { error } = await supabase.from("vendors").insert({
       category: editingCategory,
@@ -520,6 +577,7 @@ function VendorsTracker() {
       estimated_cost: newEstimatedCost ? parseFloat(newEstimatedCost) : 0,
       contact_numbers: phones.length > 0 ? phones : null,
       contact_names: names.length > 0 ? names : null,
+      whatsapp_numbers: whatsapps.length > 0 ? whatsapps : null,
       notes: newLinks.trim() || null, // Map UI Links to DB 'notes' column
       comments: newComments.trim() || null,
       attached_pdfs: newAttachedPdfs.length > 0 ? newAttachedPdfs : null,
@@ -535,7 +593,7 @@ function VendorsTracker() {
     setNewOptionName("");
     setNewOptionStatus("Not Started");
     setNewEstimatedCost("");
-    setNewContacts([{ name: "", phone: "" }]);
+    setNewContacts([{ ...emptyContact }]);
     setNewLinks("");
     setNewComments("");
     setNewAttachedPdfs([]);
@@ -547,7 +605,11 @@ function VendorsTracker() {
     setEditingOptionId(opt.id);
     setEditOptionName(opt.name);
     setEditEstimatedCost(opt.estimatedCost ? opt.estimatedCost.toString() : "");
-    setEditContacts(opt.contacts && opt.contacts.length > 0 ? opt.contacts : [{ name: "", phone: "" }]);
+    setEditContacts(
+      opt.contacts && opt.contacts.length > 0
+        ? opt.contacts.map((c) => ({ ...c }))
+        : [{ ...emptyContact }]
+    );
     setEditLinks(opt.links || "");
     setEditComments(opt.comments || ""); 
     setEditOptionStatus(opt.status);
@@ -562,9 +624,14 @@ function VendorsTracker() {
   const saveEditedOption = async (optionId: string) => {
     if (!editOptionName.trim()) return;
     
-    const validContacts = editContacts.filter(c => c.phone.trim() !== "");
-    const phones = validContacts.map(c => c.phone.trim());
-    const names = validContacts.map(c => c.name.trim());
+    const validContacts = editContacts.filter(
+      (c) => c.phone.trim() !== "" || (!c.sameAsPhone && c.whatsapp.trim() !== "")
+    );
+    const phones = validContacts.map((c) => c.phone.trim());
+    const names = validContacts.map((c) => c.name.trim());
+    const whatsapps = validContacts.map((c) =>
+      c.sameAsPhone ? c.phone.trim() : c.whatsapp.trim()
+    );
     
     const targetVendor = dbVendors?.find((v: any) => v.id === optionId);
 
@@ -573,6 +640,7 @@ function VendorsTracker() {
       estimated_cost: editEstimatedCost ? parseFloat(editEstimatedCost) : 0,
       contact_numbers: phones.length > 0 ? phones : null,
       contact_names: names.length > 0 ? names : null,
+      whatsapp_numbers: whatsapps.length > 0 ? whatsapps : null,
       notes: editLinks.trim() || null, // Map UI Links to DB 'notes' column
       comments: editComments.trim() || null,
       attached_pdfs: editAttachedPdfs.length > 0 ? editAttachedPdfs : null,
@@ -774,24 +842,15 @@ function VendorsTracker() {
                         <div className="flex justify-between items-center w-full">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <button
-                              onClick={() => !item.hasConfirmed && handleTogglePin(item.name, item.isManuallyPinned)}
-                              disabled={item.hasConfirmed}
+                              onClick={() => handleTogglePin(item.name, item.isManuallyPinned)}
                               className={`transition-colors p-1 rounded ${
-                                item.hasConfirmed
-                                  ? "text-emerald-500 cursor-not-allowed opacity-80"
-                                  : item.isManuallyPinned 
-                                    ? "text-emerald-600 hover:bg-slate-100" 
-                                    : "text-slate-300 hover:text-slate-500 hover:bg-slate-100"
+                                item.isManuallyPinned
+                                  ? "text-emerald-600 hover:bg-slate-100"
+                                  : "text-slate-300 hover:text-slate-500 hover:bg-slate-100"
                               }`}
-                              title={
-                                item.hasConfirmed 
-                                  ? "Pinned automatically (Confirmed selection)" 
-                                  : item.isManuallyPinned 
-                                    ? "Unpin category" 
-                                    : "Pin category to top"
-                              }
+                              title={item.isManuallyPinned ? "Unpin category" : "Pin category to top"}
                             >
-                              <Pin className={`w-3.5 h-3.5 ${item.isPinned ? "fill-emerald-600/20" : ""}`} />
+                              <Pin className={`w-3.5 h-3.5 ${item.isManuallyPinned ? "fill-emerald-600/20" : ""}`} />
                             </button>
                             <h3 className="font-semibold text-slate-800 text-base truncate">{item.name}</h3>
                           </div>
@@ -915,17 +974,39 @@ function VendorsTracker() {
                                 </div>
                               )}
 
-                              <div className="flex flex-col gap-1.5 text-xs text-emerald-800 ml-6 pt-1">
-                                {vendor.contacts?.map((contact, i) => (
-                                  <div key={i} className="flex items-center gap-1.5">
-                                    {contact.name && <span className="font-semibold">{contact.name}:</span>}
-                                    <a href={`tel:${contact.phone}`} className="flex items-center gap-1 hover:underline">
-                                      <Phone className="w-3 h-3" />
-                                      {contact.phone}
-                                    </a>
-                                  </div>
-                                ))}
-                              </div>
+                              {vendor.contacts && vendor.contacts.length > 0 && (
+                                <div className="flex flex-col gap-1.5 text-xs text-emerald-800 ml-6 pt-1">
+                                  {vendor.contacts.map((contact, i) => (
+                                    <div key={i} className="flex items-center gap-2 flex-wrap">
+                                      {contact.name && <span className="font-semibold">{contact.name}:</span>}
+                                      {contact.phone && (
+                                        <a
+                                          href={`tel:${contact.phone}`}
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="flex items-center gap-1 hover:underline"
+                                          title="Call"
+                                        >
+                                          <Phone className="w-3 h-3" />
+                                          {contact.phone}
+                                        </a>
+                                      )}
+                                      {contact.whatsapp && (
+                                        <a
+                                          href={getWhatsAppUrl(contact.whatsapp)}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-green-600/10 text-green-700 hover:bg-green-600/20 transition-colors text-[10px] font-medium"
+                                          title="Chat on WhatsApp"
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                          {contact.whatsapp !== contact.phone ? `WhatsApp: ${contact.whatsapp}` : "WhatsApp"}
+                                        </a>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                               
                               {vendor.links && (
                                  <div className="mt-2 text-[11px] text-emerald-800/80 bg-white/60 p-2 rounded border border-emerald-100/50">
@@ -1004,12 +1085,32 @@ function VendorsTracker() {
                                   {opt.contacts && opt.contacts.length > 0 && (
                                     <div className="flex flex-col gap-1 pt-1">
                                       {opt.contacts.map((contact, i) => (
-                                        <div key={i} className="flex items-center gap-1.5 text-[11px]">
+                                        <div key={i} className="flex items-center gap-2 flex-wrap text-[11px]">
                                           {contact.name && <span className="font-semibold text-slate-700">{contact.name}:</span>}
-                                          <a href={`tel:${contact.phone}`} className="flex items-center gap-1 text-slate-500 hover:text-emerald-600 transition-colors">
-                                            <Phone className="w-3 h-3" />
-                                            {contact.phone}
-                                          </a>
+                                          {contact.phone && (
+                                            <a
+                                              href={`tel:${contact.phone}`}
+                                              onClick={(e) => e.stopPropagation()}
+                                              className="flex items-center gap-1 text-slate-500 hover:text-emerald-600 transition-colors"
+                                              title="Call"
+                                            >
+                                              <Phone className="w-3 h-3" />
+                                              {contact.phone}
+                                            </a>
+                                          )}
+                                          {contact.whatsapp && (
+                                            <a
+                                              href={getWhatsAppUrl(contact.whatsapp)}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              onClick={(e) => e.stopPropagation()}
+                                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-green-50 text-green-700 hover:bg-green-100 transition-colors text-[10px] font-medium"
+                                              title="Chat on WhatsApp"
+                                            >
+                                              <MessageCircle className="w-3 h-3" />
+                                              {contact.whatsapp !== contact.phone ? `WhatsApp: ${contact.whatsapp}` : "WhatsApp"}
+                                            </a>
+                                          )}
                                         </div>
                                       ))}
                                     </div>
@@ -1156,43 +1257,80 @@ function VendorsTracker() {
                   <h4 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Contact Details</h4>
                   
                   {editContacts.map((contact, index) => (
-                    <div key={index} className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Name (Optional)"
-                        className="w-1/3 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
-                        value={contact.name}
-                        onChange={(e) => {
-                          const updated = [...editContacts];
-                          updated[index].name = e.target.value;
-                          setEditContacts(updated);
-                        }}
-                      />
-                      <input
-                        type="text"
-                        placeholder={`Phone ${index + 1}`}
-                        className="flex-1 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
-                        value={contact.phone}
-                        onChange={(e) => {
-                          const updated = [...editContacts];
-                          updated[index].phone = e.target.value;
-                          setEditContacts(updated);
-                        }}
-                      />
-                      {editContacts.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          onClick={() =>
-                            setEditContacts(
-                              editContacts.filter((_, i) => i !== index)
-                            )
-                          }
-                        >
-                          <X className="w-4 h-4" />
-                        </Button>
-                      )}
+                    <div key={index} className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          placeholder="Name (Optional)"
+                          className="w-1/3 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
+                          value={contact.name}
+                          onChange={(e) => {
+                            const updated = [...editContacts];
+                            updated[index] = { ...updated[index], name: e.target.value };
+                            setEditContacts(updated);
+                          }}
+                        />
+                        <input
+                          type="text"
+                          placeholder={`Calling Phone ${index + 1}`}
+                          className="flex-1 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
+                          value={contact.phone}
+                          onChange={(e) => {
+                            const updated = [...editContacts];
+                            updated[index] = {
+                              ...updated[index],
+                              phone: e.target.value,
+                              whatsapp: updated[index].sameAsPhone ? e.target.value : updated[index].whatsapp,
+                            };
+                            setEditContacts(updated);
+                          }}
+                        />
+                        {editContacts.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => setEditContacts(editContacts.filter((_, i) => i !== index))}
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                        <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={contact.sameAsPhone}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              const updated = [...editContacts];
+                              updated[index] = {
+                                ...updated[index],
+                                sameAsPhone: checked,
+                                whatsapp: checked ? updated[index].phone : updated[index].whatsapp,
+                              };
+                              setEditContacts(updated);
+                            }}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          Same number for WhatsApp
+                        </label>
+
+                        {!contact.sameAsPhone && (
+                          <input
+                            type="text"
+                            placeholder="WhatsApp Number (leave blank if none)"
+                            className="flex-1 border border-slate-300 p-1.5 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                            value={contact.whatsapp}
+                            onChange={(e) => {
+                              const updated = [...editContacts];
+                              updated[index] = { ...updated[index], whatsapp: e.target.value };
+                              setEditContacts(updated);
+                            }}
+                          />
+                        )}
+                      </div>
                     </div>
                   ))}
                   <Button
@@ -1200,7 +1338,7 @@ function VendorsTracker() {
                     variant="outline"
                     size="sm"
                     className="mt-1"
-                    onClick={() => setEditContacts([...editContacts, { name: "", phone: "" }])}
+                    onClick={() => setEditContacts([...editContacts, { ...emptyContact }])}
                   >
                     + Add Another Contact
                   </Button>
@@ -1389,44 +1527,81 @@ function VendorsTracker() {
                     <h4 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Contact Details</h4>
                     
                     {newContacts.map((contact, index) => (
-                      <div key={index} className="flex gap-2">
-                        <input
-                          type="text"
-                          placeholder="Name (Optional)"
-                          className="w-1/3 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
-                          value={contact.name}
-                          onChange={(e) => {
-                            const updated = [...newContacts];
-                            updated[index].name = e.target.value;
-                            setNewContacts(updated);
-                          }}
-                        />
-                        <input
-                          type="text"
-                          placeholder={`Phone ${index + 1}`}
-                          className="flex-1 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
-                          value={contact.phone}
-                          onChange={(e) => {
-                            const updated = [...newContacts];
-                            updated[index].phone = e.target.value;
-                            setNewContacts(updated);
-                          }}
-                        />
+                      <div key={index} className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="Name (Optional)"
+                            className="w-1/3 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
+                            value={contact.name}
+                            onChange={(e) => {
+                              const updated = [...newContacts];
+                              updated[index] = { ...updated[index], name: e.target.value };
+                              setNewContacts(updated);
+                            }}
+                          />
+                          <input
+                            type="text"
+                            placeholder={`Calling Phone ${index + 1}`}
+                            className="flex-1 border border-slate-300 p-2 rounded-lg text-sm focus:outline-none focus:border-emerald-500"
+                            value={contact.phone}
+                            onChange={(e) => {
+                              const updated = [...newContacts];
+                              updated[index] = {
+                                ...updated[index],
+                                phone: e.target.value,
+                                whatsapp: updated[index].sameAsPhone ? e.target.value : updated[index].whatsapp,
+                              };
+                              setNewContacts(updated);
+                            }}
+                          />
 
-                        {newContacts.length > 1 && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            onClick={() =>
-                              setNewContacts(
-                                newContacts.filter((_, i) => i !== index)
-                              )
-                            }
-                          >
-                            <X className="w-4 h-4" />
-                          </Button>
-                        )}
+                          {newContacts.length > 1 && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              onClick={() => setNewContacts(newContacts.filter((_, i) => i !== index))}
+                            >
+                              <X className="w-4 h-4" />
+                            </Button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                          <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={contact.sameAsPhone}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                const updated = [...newContacts];
+                                updated[index] = {
+                                  ...updated[index],
+                                  sameAsPhone: checked,
+                                  whatsapp: checked ? updated[index].phone : updated[index].whatsapp,
+                                };
+                                setNewContacts(updated);
+                              }}
+                              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            Same number for WhatsApp
+                          </label>
+
+                          {!contact.sameAsPhone && (
+                            <input
+                              type="text"
+                              placeholder="WhatsApp Number (leave blank if none)"
+                              className="flex-1 border border-slate-300 p-1.5 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                              value={contact.whatsapp}
+                              onChange={(e) => {
+                                const updated = [...newContacts];
+                                updated[index] = { ...updated[index], whatsapp: e.target.value };
+                                setNewContacts(updated);
+                              }}
+                            />
+                          )}
+                        </div>
                       </div>
                     ))}
 
@@ -1435,7 +1610,7 @@ function VendorsTracker() {
                       variant="outline"
                       size="sm"
                       className="mt-1"
-                      onClick={() => setNewContacts([...newContacts, { name: "", phone: "" }])}
+                      onClick={() => setNewContacts([...newContacts, { ...emptyContact }])}
                     >
                       + Add Another Contact
                     </Button>
