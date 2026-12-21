@@ -14,7 +14,7 @@ import { supabase } from "@/lib/supabase";
 import { useVendors } from "@/hooks/useVendors";
 import { defaultEvents } from "@/components//layout/leftsidebar";
 
-type BookingStatus = 'Not Started' | 'Enquired' | 'Negotiating' | 'Confirmed' | 'Recommendation';
+type BookingStatus = 'In Progress' | 'Confirmed' | 'Canceled';
 
 interface AttachedFile {
   name: string;
@@ -56,10 +56,20 @@ const initialCategories = [
 
 const statusOrder: Record<BookingStatus, number> = {
   'Confirmed': 1,
-  'Negotiating': 2,
-  'Enquired': 3,
-  'Recommendation': 4,
-  'Not Started': 5,
+  'In Progress': 2,
+  'Canceled': 3,
+};
+
+const normalizeStatus = (status: string): BookingStatus => {
+  if (status === 'Confirmed') return 'Confirmed';
+  if (status === 'Canceled' || status === 'Cancelled') return 'Canceled';
+  return 'In Progress';
+};
+
+const getStatusSelectClasses = (status: BookingStatus) => {
+  if (status === 'Confirmed') return "bg-emerald-100 text-emerald-800 border-emerald-300";
+  if (status === 'Canceled') return "bg-red-100 text-red-800 border-red-300";
+  return "bg-white text-slate-700 border-slate-300";
 };
 
 const LinkPreview = ({ url }: { url: string }) => {
@@ -186,7 +196,7 @@ function VendorsTracker() {
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
 
   const [newOptionName, setNewOptionName] = useState("");
-  const [newOptionStatus, setNewOptionStatus] = useState<BookingStatus>("Not Started");
+  const [newOptionStatus, setNewOptionStatus] = useState<BookingStatus>("In Progress");
   const [newEstimatedCost, setNewEstimatedCost] = useState<string>("");
   const [newContacts, setNewContacts] = useState<ContactPerson[]>([{ ...emptyContact }]);
   const [newLinks, setNewLinks] = useState("");
@@ -200,7 +210,7 @@ function VendorsTracker() {
   const [editContacts, setEditContacts] = useState<ContactPerson[]>([{ ...emptyContact }]);
   const [editLinks, setEditLinks] = useState("");
   const [editComments, setEditComments] = useState("");
-  const [editOptionStatus, setEditOptionStatus] = useState<BookingStatus>("Not Started"); 
+  const [editOptionStatus, setEditOptionStatus] = useState<BookingStatus>("In Progress"); 
   const [editAttachedPdfs, setEditAttachedPdfs] = useState<AttachedFile[]>([]);
   const [editSelectedEvents, setEditSelectedEvents] = useState<string[]>([]);
 
@@ -282,10 +292,10 @@ function VendorsTracker() {
           return {
             id: v.id,
             name: v.assigned_vendor || "Unnamed Vendor",
-            status: v.status as BookingStatus,
+            status: normalizeStatus(v.status),
             estimatedCost: v.estimated_cost || 0,
             contacts: processedContacts,
-            links: v.notes || "", // Mapping DB 'notes' column to UI 'links'
+            links: v.notes || "",
             comments: v.comments || "",
             attachedPdfs: v.attached_pdfs || [],
             events: v.events || [],
@@ -313,6 +323,7 @@ function VendorsTracker() {
       
       matches = matches.sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
       
+      const visibleOptions = matches.filter((opt) => opt.status !== "Canceled");
       const confirmedOptions = matches.filter((opt) => opt.status === "Confirmed");
       const hasConfirmed = confirmedOptions.length > 0;
       
@@ -322,6 +333,7 @@ function VendorsTracker() {
       return {
         name: categoryName,
         options: matches,
+        visibleOptions,
         confirmedOptions,
         hasConfirmed,
         isManuallyPinned,
@@ -330,7 +342,7 @@ function VendorsTracker() {
     }).filter(cat => {
       if (searchQuery.trim() === "") return true;
       const query = searchQuery.toLowerCase();
-      return cat.name.toLowerCase().includes(query) || cat.options.length > 0;
+      return cat.name.toLowerCase().includes(query) || cat.visibleOptions.length > 0;
     });
   }, [orderedCategories, dbVendors, pinnedCategoriesList, searchQuery]);
 
@@ -341,8 +353,8 @@ function VendorsTracker() {
 
   const unpinnedGroup = useMemo(() => {
     const unpinned = rawDisplayCategories.filter((c) => !c.isPinned);
-    const withOptions = unpinned.filter((c) => c.options.length > 0);
-    const withoutOptions = unpinned.filter((c) => c.options.length === 0);
+    const withOptions = unpinned.filter((c) => c.visibleOptions.length > 0);
+    const withoutOptions = unpinned.filter((c) => c.visibleOptions.length === 0);
     return [...withOptions, ...withoutOptions];
   }, [rawDisplayCategories]);
 
@@ -547,7 +559,7 @@ function VendorsTracker() {
   const openDialog = (categoryName: string) => {
     setEditingCategory(categoryName);
     setNewOptionName("");
-    setNewOptionStatus("Not Started");
+    setNewOptionStatus("In Progress");
     setNewEstimatedCost("");
     setNewContacts([{ ...emptyContact }]);
     setNewLinks("");
@@ -578,7 +590,7 @@ function VendorsTracker() {
       contact_numbers: phones.length > 0 ? phones : null,
       contact_names: names.length > 0 ? names : null,
       whatsapp_numbers: whatsapps.length > 0 ? whatsapps : null,
-      notes: newLinks.trim() || null, // Map UI Links to DB 'notes' column
+      notes: newLinks.trim() || null,
       comments: newComments.trim() || null,
       attached_pdfs: newAttachedPdfs.length > 0 ? newAttachedPdfs : null,
       events: newSelectedEvents,
@@ -591,7 +603,7 @@ function VendorsTracker() {
     }
     
     setNewOptionName("");
-    setNewOptionStatus("Not Started");
+    setNewOptionStatus("In Progress");
     setNewEstimatedCost("");
     setNewContacts([{ ...emptyContact }]);
     setNewLinks("");
@@ -641,7 +653,7 @@ function VendorsTracker() {
       contact_numbers: phones.length > 0 ? phones : null,
       contact_names: names.length > 0 ? names : null,
       whatsapp_numbers: whatsapps.length > 0 ? whatsapps : null,
-      notes: editLinks.trim() || null, // Map UI Links to DB 'notes' column
+      notes: editLinks.trim() || null,
       comments: editComments.trim() || null,
       attached_pdfs: editAttachedPdfs.length > 0 ? editAttachedPdfs : null,
       status: editOptionStatus,
@@ -859,16 +871,16 @@ function VendorsTracker() {
                             className={`${
                               hasConfirmed
                                 ? "bg-emerald-100 text-emerald-700"
-                                : item.options.length > 0
+                                : item.visibleOptions.length > 0
                                 ? "bg-orange-100 text-orange-700"
                                 : "bg-slate-100 text-slate-600"
                             } border-none shadow-none font-medium whitespace-nowrap ml-2`}
                           >
                             {hasConfirmed
                               ? `${item.confirmedOptions.length} Confirmed`
-                              : item.options.length > 0
-                              ? `${item.options.length} Options`
-                              : "Not Started"}
+                              : item.visibleOptions.length > 0
+                              ? `${item.visibleOptions.length} In Progress`
+                              : "No Active Options"}
                           </Badge>
                         </div>
 
@@ -938,8 +950,8 @@ function VendorsTracker() {
                               key={vendor.id}
                               className="bg-emerald-100/60 p-2.5 rounded-lg border border-emerald-200 space-y-1 relative group/vendor"
                             >
-                              <div className="flex items-start justify-between">
-                                <div className="flex flex-col min-w-0 flex-1 pr-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex flex-col min-w-0 flex-1 pr-1">
                                   <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
                                     <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
                                     <span className="truncate">{vendor.name}</span>
@@ -951,7 +963,17 @@ function VendorsTracker() {
                                   ) : null}
                                 </div>
 
-                                <div className="flex items-center gap-1.5 flex-shrink-0 pt-0.5">
+                                <div className="flex items-center gap-1 flex-shrink-0 pt-0.5">
+                                  <select
+                                    value={vendor.status}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => handleStatusChange(vendor.id, e.target.value as BookingStatus)}
+                                    className={`text-[10px] px-1.5 py-0.5 rounded border font-medium outline-none cursor-pointer ${getStatusSelectClasses(vendor.status)}`}
+                                  >
+                                    <option value="In Progress">In Progress</option>
+                                    <option value="Confirmed">Confirmed</option>
+                                    <option value="Canceled">Canceled</option>
+                                  </select>
                                   <button onClick={() => { openDialog(item.name); startEditing(vendor); }} className="p-1 text-emerald-700 hover:text-emerald-900 transition-colors" title="Edit Vendor">
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
@@ -1020,7 +1042,6 @@ function VendorsTracker() {
                                  </div>
                               )}
 
-                              {/* Attached Files / Images Display */}
                               {vendor.attachedPdfs && vendor.attachedPdfs.length > 0 && (
                                 <div className="mt-2 flex flex-col gap-1.5 ml-6 border-t border-emerald-200/50 pt-2">
                                   {vendor.attachedPdfs.map((file, idx) => (
@@ -1042,12 +1063,12 @@ function VendorsTracker() {
                         </div>
                       ) : (
                         <div>
-                          {item.options.length > 0 ? (
+                          {item.visibleOptions.length > 0 ? (
                             <div className="space-y-2">
-                              {item.options.map((opt) => (
+                              {item.visibleOptions.map((opt) => (
                                 <div key={opt.id} className="flex flex-col gap-1.5 text-xs text-slate-600 bg-slate-50 p-2.5 rounded border border-slate-100 relative group/vendor">
-                                  <div className="flex items-start justify-between">
-                                    <div className="flex flex-col min-w-0 flex-1 pr-2">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex flex-col min-w-0 flex-1 pr-1">
                                       <span className="font-medium text-slate-700 truncate">{opt.name}</span>
                                       {opt.estimatedCost ? (
                                         <span className="text-[11px] text-slate-500 flex items-center font-medium mt-0.5">
@@ -1069,9 +1090,18 @@ function VendorsTracker() {
                                       )}
                                     </div>
 
-                                    <div className="flex items-center gap-2 flex-shrink-0">
-                                      <span className="text-[10px] text-slate-500 bg-slate-200/60 px-1.5 py-0.5 rounded">{opt.status}</span>
-                                      <div className="flex items-center gap-1">
+                                    <div className="flex items-center gap-1 flex-shrink-0">
+                                      <select
+                                        value={opt.status}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onChange={(e) => handleStatusChange(opt.id, e.target.value as BookingStatus)}
+                                        className={`text-[10px] px-1.5 py-0.5 rounded border font-medium outline-none cursor-pointer ${getStatusSelectClasses(opt.status)}`}
+                                      >
+                                        <option value="In Progress">In Progress</option>
+                                        <option value="Confirmed">Confirmed</option>
+                                        <option value="Canceled">Canceled</option>
+                                      </select>
+                                      <div className="flex items-center gap-0.5">
                                         <button onClick={() => { openDialog(item.name); startEditing(opt); }} className="p-1 text-slate-500 hover:text-emerald-700" title="Edit Vendor">
                                           <Pencil className="w-3.5 h-3.5" />
                                         </button>
@@ -1204,15 +1234,13 @@ function VendorsTracker() {
                 
                 <div className="flex gap-2">
                   <select
-                    className="w-1/2 border border-emerald-500 p-2 rounded-lg text-sm bg-white focus:outline-none"
+                    className={`w-1/2 border p-2 rounded-lg text-sm font-medium focus:outline-none ${getStatusSelectClasses(editOptionStatus)}`}
                     value={editOptionStatus}
                     onChange={(e) => setEditOptionStatus(e.target.value as BookingStatus)}
                   >
-                    <option value="Enquired">Enquired</option>
-                    <option value="Negotiating">Negotiating</option>
-                    <option value="Recommendation">Recommendation</option>
-                    <option value="Not Started">Not Started</option>
+                    <option value="In Progress">In Progress</option>
                     <option value="Confirmed">Confirmed</option>
+                    <option value="Canceled">Canceled</option>
                   </select>
 
                   <input
@@ -1360,7 +1388,6 @@ function VendorsTracker() {
                   onChange={(e) => setEditComments(e.target.value)}
                 />
 
-                {/* EDIT ATTACHED DOCUMENTS & PHOTOS */}
                 <div className="space-y-2 border border-emerald-500 p-3 rounded-lg bg-emerald-50/30">
                   <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
                     Attached Documents & Photos
@@ -1411,50 +1438,68 @@ function VendorsTracker() {
                   <p className="text-sm text-slate-400 italic">No options added yet.</p>
                 ) : (
                   <div className="space-y-2">
-                    {currentCategoryData?.options.map((opt) => (
-                      <div key={opt.id} className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 flex items-center justify-between">
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-slate-800">{opt.name}</span>
-                          {opt.estimatedCost ? (
-                            <span className="text-xs text-slate-500">₹{opt.estimatedCost.toLocaleString("en-IN")}</span>
-                          ) : null}
-                          
-                          {opt.events && opt.events.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {opt.events.map(eName => {
-                                const ev = defaultEvents.find(e => e.name === eName);
-                                return (
-                                  <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${ev?.color || 'bg-slate-500'}`}>
-                                    {eName}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
+                    {currentCategoryData?.options.map((opt) => {
+                      const isCanceled = opt.status === "Canceled";
+                      const isConfirmed = opt.status === "Confirmed";
+
+                      return (
+                        <div
+                          key={opt.id}
+                          className={`p-2.5 rounded-lg border flex items-center justify-between transition-colors ${
+                            isCanceled
+                              ? "bg-red-50 border-red-200"
+                              : isConfirmed
+                              ? "bg-emerald-50/60 border-emerald-200"
+                              : "bg-slate-50 border-slate-200"
+                          }`}
+                        >
+                          <div className="flex flex-col min-w-0">
+                            <span
+                              className={`text-sm font-medium truncate ${
+                                isCanceled ? "text-red-700 line-through" : "text-slate-800"
+                              }`}
+                            >
+                              {opt.name}
+                            </span>
+                            {opt.estimatedCost ? (
+                              <span className={`text-xs ${isCanceled ? "text-red-500" : "text-slate-500"}`}>
+                                ₹{opt.estimatedCost.toLocaleString("en-IN")}
+                              </span>
+                            ) : null}
+                            
+                            {opt.events && opt.events.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {opt.events.map(eName => {
+                                  const ev = defaultEvents.find(e => e.name === eName);
+                                  return (
+                                    <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${isCanceled ? "bg-red-300" : (ev?.color || 'bg-slate-500')}`}>
+                                      {eName}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 ml-4">
+                            <select
+                              value={opt.status}
+                              onChange={(e) => handleStatusChange(opt.id, e.target.value as BookingStatus)}
+                              className={`text-xs p-1 rounded border font-medium outline-none cursor-pointer ${getStatusSelectClasses(opt.status)}`}
+                            >
+                              <option value="In Progress">In Progress</option>
+                              <option value="Confirmed">Confirmed</option>
+                              <option value="Canceled">Canceled</option>
+                            </select>
+                            <button onClick={() => startEditing(opt)} className="p-1 text-slate-400 hover:text-emerald-600 rounded bg-white border border-slate-200 transition-colors" title="Edit">
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button onClick={() => setItemToDelete(opt.id)} className="p-1 text-slate-400 hover:text-red-600 rounded bg-white border border-slate-200 transition-colors" title="Delete">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0 ml-4">
-                          <select
-                            value={opt.status}
-                            onChange={(e) => handleStatusChange(opt.id, e.target.value as BookingStatus)}
-                            className={`text-xs p-1 rounded border font-medium outline-none cursor-pointer ${
-                              opt.status === "Confirmed" ? "bg-emerald-100 text-emerald-800 border-emerald-300" : "bg-white border-slate-300"
-                            }`}
-                          >
-                            <option value="Not Started">Not Started</option>
-                            <option value="Enquired">Enquired</option>
-                            <option value="Negotiating">Negotiating</option>
-                            <option value="Recommendation">Recommendation</option>
-                            <option value="Confirmed">Confirmed</option>
-                          </select>
-                          <button onClick={() => startEditing(opt)} className="p-1 text-slate-400 hover:text-emerald-600 rounded bg-white border border-slate-200 transition-colors" title="Edit">
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button onClick={() => setItemToDelete(opt.id)} className="p-1 text-slate-400 hover:text-red-600 rounded bg-white border border-slate-200 transition-colors" title="Delete">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1474,15 +1519,13 @@ function VendorsTracker() {
                       onChange={(e) => setNewOptionName(e.target.value)}
                     />
                     <select
-                      className=" shrink-0 w-[110px] border border-slate-300 p-2 rounded-lg text-sm bg-white focus:outline-none focus:border-emerald-500"
+                      className={`shrink-0 w-[125px] border p-2 rounded-lg text-sm font-medium focus:outline-none focus:border-emerald-500 ${getStatusSelectClasses(newOptionStatus)}`}
                       value={newOptionStatus}
                       onChange={(e) => setNewOptionStatus(e.target.value as BookingStatus)}
                     >
-                      <option value="Enquired">Enquired</option>
-                      <option value="Negotiating">Negotiating</option>
-                      <option value="Recommendation">Recommendation</option>
-                      <option value="Not Started">Not Started</option>
+                      <option value="In Progress">In Progress</option>
                       <option value="Confirmed">Confirmed</option>
+                      <option value="Canceled">Canceled</option>
                     </select>
                   </div>
 
@@ -1632,7 +1675,6 @@ function VendorsTracker() {
                     onChange={(e) => setNewComments(e.target.value)}
                   />
 
-                  {/* ATTACH DOCUMENTS & PHOTOS SECTION */}
                   <div className="space-y-2 border border-slate-300 p-3 rounded-lg">
                     <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
                       Attach Documents & Photos
