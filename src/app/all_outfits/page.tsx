@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
 import { 
   Image as ImageIcon, Calendar, Maximize2, X, Link as LinkIcon, 
-  ExternalLink, ShoppingBag, Pencil, Trash2, Loader2, Plus, FolderPlus, ChevronDown, CheckCircle2
+  ExternalLink, ShoppingBag, Pencil, Trash2, Loader2, Plus, FolderPlus, 
+  ChevronDown, CheckCircle2, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { DressIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogTitle, DialogHeader } from "@/components/ui/dialog";
@@ -281,8 +282,62 @@ export default function AllOutfitsPage() {
   const [simpleTabs, setSimpleTabs] = useState<string[]>([]); // Track tabs with "no sections"
   
   const [loading, setLoading] = useState(true);
-  const [selectedImage, setSelectedImage] = useState<ParsedOutfit | null>(null);
   const [activeTab, setActiveTab] = useState<string>("Ideas");
+const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
+// All image items in the currently active tab (excluding link-only items)
+const activeTabPhotos = useMemo(() => {
+  return outfits.filter(
+    (o) =>
+      o.category.toLowerCase() === activeTab.toLowerCase() &&
+      !o.is_link &&
+      Boolean(o.image_url)
+  );
+}, [outfits, activeTab]);
+
+const activePreviewItem =
+  previewIndex !== null && activeTabPhotos[previewIndex]
+    ? activeTabPhotos[previewIndex]
+    : null;
+
+const handleImageClick = (outfit: ParsedOutfit) => {
+  const idx = activeTabPhotos.findIndex((p) => p.id === outfit.id);
+  if (idx !== -1) setPreviewIndex(idx);
+};
+
+const handlePrevPhoto = (e: React.MouseEvent) => {
+  e.stopPropagation();
+  if (previewIndex === null || activeTabPhotos.length <= 1) return;
+  setPreviewIndex((previewIndex - 1 + activeTabPhotos.length) % activeTabPhotos.length);
+};
+
+const handleNextPhoto = (e: React.MouseEvent) => {
+  e.stopPropagation();
+  if (previewIndex === null || activeTabPhotos.length <= 1) return;
+  setPreviewIndex((previewIndex + 1) % activeTabPhotos.length);
+};
+
+// Keyboard arrow navigation + Escape to close
+useEffect(() => {
+  if (previewIndex === null) return;
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft" && activeTabPhotos.length > 1) {
+      setPreviewIndex((prev) =>
+        prev === null ? null : (prev - 1 + activeTabPhotos.length) % activeTabPhotos.length
+      );
+    } else if (e.key === "ArrowRight" && activeTabPhotos.length > 1) {
+      setPreviewIndex((prev) =>
+        prev === null ? null : (prev + 1) % activeTabPhotos.length
+      );
+    } else if (e.key === "Escape") {
+      setPreviewIndex(null);
+    }
+  };
+
+  window.addEventListener("keydown", handleKeyDown);
+  return () => window.removeEventListener("keydown", handleKeyDown);
+}, [previewIndex, activeTabPhotos.length]);  
 
   // Add Category Modal States
   const [showAddTabModal, setShowAddTabModal] = useState(false);
@@ -811,7 +866,7 @@ export default function AllOutfitsPage() {
                 tabId={tab.id}
                 outfits={outfits.filter(o => o.category === 'Shopping' && o.shopping_tab_id === tab.id)}
                 activeGlobalTab={activeTab}
-                onImageClick={setSelectedImage}
+                onImageClick={handleImageClick}
                 onEdit={openEditModal}
                 onDelete={handleItemDeleteRequest}
                 onAddImage={handleAddImage}
@@ -869,7 +924,7 @@ export default function AllOutfitsPage() {
                       hideDelete={isSimpleTab}
                       outfits={currentTabOutfits.filter(o => o.event_name.toLowerCase() === (isSimpleTab ? 'general' : ev.toLowerCase()))}
                       activeGlobalTab={activeTab}
-                      onImageClick={setSelectedImage}
+                      onImageClick={handleImageClick}
                       onEdit={openEditModal}
                       onDelete={handleItemDeleteRequest}
                       onAddImage={handleAddImage}
@@ -1077,25 +1132,82 @@ export default function AllOutfitsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* --- FULL SCREEN PHOTO LIGHTBOX --- */}
-      <Dialog open={!!selectedImage} onOpenChange={(open) => !open && setSelectedImage(null)}>
-        <DialogContent className="max-w-4xl p-2 bg-black/95 border-none flex flex-col items-center justify-center sm:rounded-2xl">
-          <DialogTitle className="sr-only">Full Screen Outfit View</DialogTitle>
-          {selectedImage && (
-            <div className="relative w-full max-h-[85vh] flex flex-col items-center justify-center">
-              <img src={selectedImage.image_url} alt={selectedImage.caption} className="max-w-full max-h-[75vh] object-contain rounded-lg" />
-              {selectedImage.caption && selectedImage.caption !== 'Outfit Image' && selectedImage.caption !== 'Option Choice' && (
-                <p className="mt-3 text-sm text-slate-200 text-center font-medium bg-white/10 px-4 py-2 rounded-xl backdrop-blur-sm max-w-md break-words hyphens-auto">
-                  {selectedImage.caption}
+      {/* --- FULL SCREEN PHOTO LIGHTBOX WITH ARROW & KEYBOARD NAVIGATION --- */}
+      {activePreviewItem && previewIndex !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col justify-between p-4 sm:p-6"
+          onClick={() => setPreviewIndex(null)}
+        >
+          {/* Top Bar */}
+          <div
+            className="flex items-center justify-between text-white gap-4 max-w-6xl w-full mx-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="text-xs font-medium bg-white/15 px-2.5 py-1 rounded-full">
+              {previewIndex + 1} / {activeTabPhotos.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewIndex(null)}
+              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              title="Close Preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Center Image with Left/Right Arrows */}
+          <div className="relative flex-1 flex items-center justify-center my-4 max-w-6xl w-full mx-auto min-h-0">
+            {activeTabPhotos.length > 1 && (
+              <button
+                type="button"
+                onClick={handlePrevPhoto}
+                className="absolute left-0 sm:-left-2 z-10 p-2.5 sm:p-3 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 transition-colors cursor-pointer shadow-lg"
+                title="Previous"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+            )}
+
+            <div
+              className="w-full h-full flex items-center justify-center px-12 sm:px-16"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                key={activePreviewItem.id}
+                src={activePreviewItem.image_url}
+                alt={activePreviewItem.caption}
+                className="max-h-[75vh] max-w-full object-contain rounded-lg shadow-2xl select-none"
+              />
+            </div>
+
+            {activeTabPhotos.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextPhoto}
+                className="absolute right-0 sm:-right-2 z-10 p-2.5 sm:p-3 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 transition-colors cursor-pointer shadow-lg"
+                title="Next"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            )}
+          </div>
+
+          {/* Bottom Caption */}
+          <div
+            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activePreviewItem.caption &&
+              activePreviewItem.caption !== "Outfit Image" &&
+              activePreviewItem.caption !== "Option Choice" && (
+                <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block break-words hyphens-auto">
+                  {activePreviewItem.caption}
                 </p>
               )}
-              <button onClick={() => setSelectedImage(null)} className="absolute -top-3 -right-3 bg-white/20 hover:bg-white/40 text-white rounded-full p-2 backdrop-blur-md transition-colors" title="Close Preview">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

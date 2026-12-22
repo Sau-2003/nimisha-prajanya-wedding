@@ -2,8 +2,10 @@
 
 import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import { 
-  Plus, X, FileText, Edit2, Check, Trash2, ChevronRight, FileSpreadsheet, FileDown, ExternalLink, SquareMenu, Eye, Pin
+  Plus, X, FileText, Edit2, Check, Trash2, ChevronRight, FileSpreadsheet, 
+  FileDown, ExternalLink, SquareMenu, Eye, Pin, FolderOpen
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useMenus, Tab } from '@/hooks/useMenus';
@@ -430,7 +432,7 @@ export default function MenuPage() {
 
       {/* Menu Tabs Section */}
       <div className="mb-8">
-        <div className="flex justify-start mb-2">
+        <div className="flex flex-wrap items-center gap-2 mb-2">
           <button 
             type="button"
             onClick={handleAddTab}
@@ -438,6 +440,13 @@ export default function MenuPage() {
           >
             <Plus className="w-4 h-4 text-slate-500" /> Add Menu Tab
           </button>
+
+          <Link
+            href="/menu/media"
+            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-sm"
+          >
+            <FolderOpen className="w-4 h-4 text-emerald-600" /> Saved Media & Files
+          </Link>
         </div>
 
         {/* Tabs Layout */}

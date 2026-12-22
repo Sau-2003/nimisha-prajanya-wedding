@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Trash2, Plus, ArrowLeft, Loader2, Maximize2, X, Pencil, Image as ImageIcon, Link as LinkIcon, ExternalLink, Check } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Trash2, Plus, ArrowLeft, Loader2, Maximize2, X, Pencil,
+  Image as ImageIcon, Link as LinkIcon, ExternalLink, Check,
+  ChevronLeft, ChevronRight
+} from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogTitle, DialogHeader } from "@/components/ui/dialog";
 
@@ -14,50 +18,53 @@ type OutfitItem = {
   category: string;
   content: string; // Image URL or Link URL
   text?: string;   // Image Caption or Link Title
-  is_link: boolean; 
+  is_link: boolean;
 };
 
 export default function OutfitPage() {
   const { eventName } = useParams();
   const router = useRouter();
-  
-  const rawName = eventName ? decodeURIComponent(String(eventName)) : 'event';
+  const rawName = eventName ? decodeURIComponent(String(eventName)) : "event";
 
   const [outfitItems, setOutfitItems] = useState<OutfitItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  
+
   // Toggles the Insert Menu
   const [showAddMenu, setShowAddMenu] = useState(false);
-  
+
   // States for inputs
   const [newCaption, setNewCaption] = useState("");
   const [newLinkUrl, setNewLinkUrl] = useState("");
   const [newLinkTitle, setNewLinkTitle] = useState("");
   const [addingLink, setAddingLink] = useState(false);
-  
+
   const [customTabs, setCustomTabs] = useState<string[]>([]);
-  
+
   // States for Tab Editing
   const [editingTabName, setEditingTabName] = useState<string | null>(null);
   const [editTabInput, setEditTabInput] = useState("");
-  
-  // States for unified Deletion Confirmation
-  const [deleteTarget, setDeleteTarget] = useState<{ type: 'item', id: string } | { type: 'tab', name: string } | null>(null);
-  
-  // Derive tabs from ALL items
-  const dbTabs = Array.from(new Set(
-    outfitItems
-      .filter(item => item.category.startsWith('outfit_'))
-      .map(item => item.category.replace('outfit_link_', '').replace('outfit_', ''))
-  ));
-  
-  const allTabs = Array.from(new Set([...dbTabs, ...customTabs]));
 
+  // States for unified Deletion Confirmation
+  const [deleteTarget, setDeleteTarget] = useState<
+    { type: "item"; id: string } | { type: "tab"; name: string } | null
+  >(null);
+
+  // Derive tabs from ALL items
+  const dbTabs = Array.from(
+    new Set(
+      outfitItems
+        .filter((item) => item.category.startsWith("outfit_"))
+        .map((item) =>
+          item.category.replace("outfit_link_", "").replace("outfit_", "")
+        )
+    )
+  );
+  const allTabs = Array.from(new Set([...dbTabs, ...customTabs]));
   const [activeTab, setActiveTab] = useState(allTabs[0] || "");
-  
+
   // State for Full Screen Lightbox & Editing
-  const [selectedImage, setSelectedImage] = useState<OutfitItem | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [editingItem, setEditingItem] = useState<OutfitItem | null>(null);
   const [editCaption, setEditCaption] = useState("");
   const [editFile, setEditFile] = useState<File | null>(null);
@@ -70,29 +77,32 @@ export default function OutfitPage() {
   const fetchOutfits = useCallback(async () => {
     setLoading(true);
     const { data, error } = await supabase
-      .from('event_items')
-      .select('*')
-      .eq('event_name', rawName)
+      .from("event_items")
+      .select("*")
+      .eq("event_name", rawName)
       .or(`category.like.outfit_%,category.like.outfit_link_%`);
 
     if (!error && data) {
       const mappedData: OutfitItem[] = data.map((item: any) => {
-        const content = item.content || '';
-        const category = item.category || '';
-        
-        const isSupabaseImage = content.includes('supabase.co/storage') || content.includes('supabase.in/storage');
-        const isLegacyLink = category.startsWith('outfit_') && !isSupabaseImage && content.startsWith('http');
-        const isLink = category.startsWith('outfit_link_') || isLegacyLink;
+        const content = item.content || "";
+        const category = item.category || "";
+        const isSupabaseImage =
+          content.includes("supabase.co/storage") ||
+          content.includes("supabase.in/storage");
+        const isLegacyLink =
+          category.startsWith("outfit_") &&
+          !isSupabaseImage &&
+          content.startsWith("http");
+        const isLink = category.startsWith("outfit_link_") || isLegacyLink;
 
         return {
           id: item.id,
           category: item.category,
           content: item.content,
           text: item.text,
-          is_link: isLink
+          is_link: isLink,
         };
       });
-
       setOutfitItems(mappedData);
     }
     setLoading(false);
@@ -111,21 +121,78 @@ export default function OutfitPage() {
     }
   }, [allTabs, activeTab]);
 
-  const activeItems = activeTab 
-    ? outfitItems.filter(item => item.category === `outfit_${activeTab}` || item.category === `outfit_link_${activeTab}`)
-    : [];
+  const activeItems = useMemo(() => {
+    return activeTab
+      ? outfitItems.filter(
+          (item) =>
+            item.category === `outfit_${activeTab}` ||
+            item.category === `outfit_link_${activeTab}`
+        )
+      : [];
+  }, [outfitItems, activeTab]);
+
+  // All image items in the currently active tab (excluding links)
+  const activePhotos = useMemo(() => {
+    return activeItems.filter((item) => !item.is_link && Boolean(item.content));
+  }, [activeItems]);
+
+  const activePreviewItem =
+    previewIndex !== null && activePhotos[previewIndex]
+      ? activePhotos[previewIndex]
+      : null;
+
+  const handleImageClick = (item: OutfitItem) => {
+    const idx = activePhotos.findIndex((p) => p.id === item.id);
+    if (idx !== -1) setPreviewIndex(idx);
+  };
+
+  const handlePrevPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (previewIndex === null || activePhotos.length <= 1) return;
+    setPreviewIndex((previewIndex - 1 + activePhotos.length) % activePhotos.length);
+  };
+
+  const handleNextPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (previewIndex === null || activePhotos.length <= 1) return;
+    setPreviewIndex((previewIndex + 1) % activePhotos.length);
+  };
+
+  // Keyboard arrow navigation + Escape to close
+  useEffect(() => {
+    if (previewIndex === null) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" && activePhotos.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev - 1 + activePhotos.length) % activePhotos.length
+        );
+      } else if (e.key === "ArrowRight" && activePhotos.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev + 1) % activePhotos.length
+        );
+      } else if (e.key === "Escape") {
+        setPreviewIndex(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [previewIndex, activePhotos.length]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !activeTab) return;
 
     setUploading(true);
-    
     try {
       const { data, error: uploadError } = await supabase.storage
-        .from('task-images')
-        .upload(`outfits/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '')}`, file);
-      
+        .from("task-images")
+        .upload(
+          `outfits/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, "")}`,
+          file
+        );
+
       if (uploadError) {
         alert(`Storage Error: ${uploadError.message}`);
         setUploading(false);
@@ -133,47 +200,50 @@ export default function OutfitPage() {
       }
 
       if (data?.path) {
-        const { data: urlData } = supabase.storage.from('task-images').getPublicUrl(data.path);
-        
-        const { error: dbError } = await supabase.from('event_items').insert({
+        const { data: urlData } = supabase.storage
+          .from("task-images")
+          .getPublicUrl(data.path);
+
+        const { error: dbError } = await supabase.from("event_items").insert({
           event_name: rawName,
           category: `outfit_${activeTab}`,
-          text: newCaption.trim() || 'Outfit Image', 
-          content: urlData.publicUrl
+          text: newCaption.trim() || "Outfit Image",
+          content: urlData.publicUrl,
         });
 
         if (dbError) {
           alert(`Database Error: ${dbError.message}`);
         } else {
           setNewCaption("");
-          setShowAddMenu(false); // Close menu on success
-          fetchOutfits(); 
+          setShowAddMenu(false);
+          fetchOutfits();
         }
       }
     } catch (err) {
       alert("An unexpected error occurred during upload.");
       console.error(err);
     }
-    
     setUploading(false);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleAddLink = async () => {
     if (!newLinkUrl.trim() || !activeTab) return;
-
     setAddingLink(true);
     try {
       let formattedUrl = newLinkUrl.trim();
-      if (!formattedUrl.startsWith('http://') && !formattedUrl.startsWith('https://')) {
+      if (
+        !formattedUrl.startsWith("http://") &&
+        !formattedUrl.startsWith("https://")
+      ) {
         formattedUrl = `https://${formattedUrl}`;
       }
 
-      const { error: dbError } = await supabase.from('event_items').insert({
+      const { error: dbError } = await supabase.from("event_items").insert({
         event_name: rawName,
         category: `outfit_link_${activeTab}`,
         text: newLinkTitle.trim() || formattedUrl,
-        content: formattedUrl
+        content: formattedUrl,
       });
 
       if (dbError) {
@@ -181,7 +251,7 @@ export default function OutfitPage() {
       } else {
         setNewLinkUrl("");
         setNewLinkTitle("");
-        setShowAddMenu(false); // Close menu on success
+        setShowAddMenu(false);
         fetchOutfits();
       }
     } catch (err) {
@@ -192,56 +262,63 @@ export default function OutfitPage() {
   };
 
   const handleDeleteItemClick = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation(); 
-    setDeleteTarget({ type: 'item', id });
+    e.stopPropagation();
+    setDeleteTarget({ type: "item", id });
   };
 
   const handleDeleteTabClick = (e: React.MouseEvent, tab: string) => {
-    e.stopPropagation(); 
-    setDeleteTarget({ type: 'tab', name: tab });
+    e.stopPropagation();
+    setDeleteTarget({ type: "tab", name: tab });
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
 
-    if (deleteTarget.type === 'item') {
-      await supabase.from('event_items').delete().eq('id', deleteTarget.id);
-    } else if (deleteTarget.type === 'tab') {
+    if (deleteTarget.type === "item") {
+      await supabase.from("event_items").delete().eq("id", deleteTarget.id);
+    } else if (deleteTarget.type === "tab") {
       const tabToDelete = deleteTarget.name;
       await supabase
-        .from('event_items')
+        .from("event_items")
         .delete()
-        .eq('event_name', rawName)
-        .or(`category.eq.outfit_${tabToDelete},category.eq.outfit_link_${tabToDelete}`);
+        .eq("event_name", rawName)
+        .or(
+          `category.eq.outfit_${tabToDelete},category.eq.outfit_link_${tabToDelete}`
+        );
 
-      const updatedCustomTabs = customTabs.filter(tab => tab !== tabToDelete);
+      const updatedCustomTabs = customTabs.filter((tab) => tab !== tabToDelete);
       setCustomTabs(updatedCustomTabs);
 
       if (activeTab === tabToDelete) {
-        const remainingTabs = allTabs.filter(tab => tab !== tabToDelete);
+        const remainingTabs = allTabs.filter((tab) => tab !== tabToDelete);
         setActiveTab(remainingTabs.length > 0 ? remainingTabs[0] : "");
       }
     }
 
-    fetchOutfits(); 
+    setPreviewIndex(null);
+    fetchOutfits();
     setDeleteTarget(null);
   };
 
   const openEditModal = (e: React.MouseEvent, item: OutfitItem) => {
     e.stopPropagation();
-    if (item.is_link) { 
+    if (item.is_link) {
       const updatedTitle = prompt("Edit Link Title:", item.text);
       const updatedUrl = prompt("Edit URL:", item.content);
       if (updatedUrl !== null) {
-        supabase.from('event_items').update({
-          text: updatedTitle?.trim() || updatedUrl,
-          content: updatedUrl.trim()
-        }).eq('id', item.id).then(() => fetchOutfits());
+        supabase
+          .from("event_items")
+          .update({
+            text: updatedTitle?.trim() || updatedUrl,
+            content: updatedUrl.trim(),
+          })
+          .eq("id", item.id)
+          .then(() => fetchOutfits());
       }
       return;
     }
     setEditingItem(item);
-    setEditCaption(item.text === 'Outfit Image' ? '' : item.text || '');
+    setEditCaption(item.text === "Outfit Image" ? "" : item.text || "");
     setEditFile(null);
     setEditPreviewUrl(null);
   };
@@ -255,8 +332,11 @@ export default function OutfitPage() {
 
       if (editFile) {
         const { data: uploadData, error: uploadError } = await supabase.storage
-          .from('task-images')
-          .upload(`outfits/${Date.now()}_${editFile.name.replace(/[^a-zA-Z0-9.]/g, '')}`, editFile);
+          .from("task-images")
+          .upload(
+            `outfits/${Date.now()}_${editFile.name.replace(/[^a-zA-Z0-9.]/g, "")}`,
+            editFile
+          );
 
         if (uploadError) {
           alert(`Image Upload Failed: ${uploadError.message}`);
@@ -265,18 +345,20 @@ export default function OutfitPage() {
         }
 
         if (uploadData?.path) {
-          const { data: urlData } = supabase.storage.from('task-images').getPublicUrl(uploadData.path);
+          const { data: urlData } = supabase.storage
+            .from("task-images")
+            .getPublicUrl(uploadData.path);
           finalImageUrl = urlData.publicUrl;
         }
       }
 
       const { error: updateError } = await supabase
-        .from('event_items')
+        .from("event_items")
         .update({
-          text: editCaption.trim() || 'Outfit Image',
-          content: finalImageUrl
+          text: editCaption.trim() || "Outfit Image",
+          content: finalImageUrl,
         })
-        .eq('id', editingItem.id);
+        .eq("id", editingItem.id);
 
       if (updateError) {
         alert(`Update Error: ${updateError.message}`);
@@ -288,7 +370,6 @@ export default function OutfitPage() {
       console.error(err);
       alert("Failed to save changes.");
     }
-
     setSavingEdit(false);
   };
 
@@ -296,8 +377,9 @@ export default function OutfitPage() {
     const name = prompt("Enter new outfit category (e.g., Sangeet, Reception):");
     if (name && name.trim()) {
       const formattedName = name.trim();
-      setCustomTabs(prev => [...prev, formattedName]);
+      setCustomTabs((prev) => [...prev, formattedName]);
       setActiveTab(formattedName);
+      setPreviewIndex(null);
     }
   };
 
@@ -314,38 +396,60 @@ export default function OutfitPage() {
       return;
     }
 
-    // Update Image categories
-    await supabase.from('event_items').update({ category: `outfit_${newName}` })
-      .eq('event_name', rawName).eq('category', `outfit_${oldName}`);
-      
-    // Update Link categories
-    await supabase.from('event_items').update({ category: `outfit_link_${newName}` })
-      .eq('event_name', rawName).eq('category', `outfit_link_${oldName}`);
+    await supabase
+      .from("event_items")
+      .update({ category: `outfit_${newName}` })
+      .eq("event_name", rawName)
+      .eq("category", `outfit_${oldName}`);
 
-    setCustomTabs(prev => prev.map(tab => tab === oldName ? newName : tab));
+    await supabase
+      .from("event_items")
+      .update({ category: `outfit_link_${newName}` })
+      .eq("event_name", rawName)
+      .eq("category", `outfit_link_${oldName}`);
+
+    setCustomTabs((prev) =>
+      prev.map((tab) => (tab === oldName ? newName : tab))
+    );
     if (activeTab === oldName) {
       setActiveTab(newName);
     }
-
     setEditingTabName(null);
     fetchOutfits();
   };
 
-  if (loading) return <div className="p-12 text-center text-emerald-600">Loading Outfits & Links...</div>;
+  if (loading)
+    return (
+      <div className="p-12 text-center text-emerald-600">
+        Loading Outfits & Links...
+      </div>
+    );
 
   return (
     <div className="p-6 md:p-12 max-w-5xl mx-auto">
-      <Button variant="ghost" onClick={() => router.back()} className="mb-4 -ml-4 text-slate-500 hover:text-emerald-700">
-        <ArrowLeft className="w-4 h-4 mr-2" /> Back to {rawName.charAt(0).toUpperCase() + rawName.slice(1)} Workspace
+      <Button
+        variant="ghost"
+        onClick={() => router.back()}
+        className="mb-4 -ml-4 text-slate-500 hover:text-emerald-700"
+      >
+        <ArrowLeft className="w-4 h-4 mr-2" /> Back to{" "}
+        {rawName.charAt(0).toUpperCase() + rawName.slice(1)} Workspace
       </Button>
-      
-      <h1 className="text-3xl font-bold mb-6 text-emerald-900 capitalize">{rawName} Outfits</h1>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <h1 className="text-3xl font-bold mb-6 text-emerald-900 capitalize">
+        {rawName} Outfits
+      </h1>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => {
+          setActiveTab(val);
+          setPreviewIndex(null);
+        }}
+      >
         <TabsList className="mb-6 flex flex-wrap h-auto bg-slate-100 p-1 rounded-lg gap-1">
-          {allTabs.map(tab => {
+          {allTabs.map((tab) => {
             const isEditing = editingTabName === tab;
-
             return (
               <div key={tab} className="relative group flex items-center">
                 {isEditing ? (
@@ -354,40 +458,47 @@ export default function OutfitPage() {
                       type="text"
                       value={editTabInput}
                       onChange={(e) => setEditTabInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && saveRenamedTab(tab)}
+                      onKeyDown={(e) =>
+                        e.key === "Enter" && saveRenamedTab(tab)
+                      }
                       className="w-24 text-sm font-medium outline-none bg-transparent text-slate-700"
                       autoFocus
                     />
-                    <button onClick={() => saveRenamedTab(tab)} className="p-1 text-emerald-600 hover:text-emerald-700 rounded-md">
+                    <button
+                      onClick={() => saveRenamedTab(tab)}
+                      className="p-1 text-emerald-600 hover:text-emerald-700 rounded-md"
+                    >
                       <Check className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => setEditingTabName(null)} className="p-1 text-slate-400 hover:text-slate-600 rounded-md">
+                    <button
+                      onClick={() => setEditingTabName(null)}
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
+                    >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ) : (
                   <>
-                    <TabsTrigger 
-                      value={tab} 
+                    <TabsTrigger
+                      value={tab}
                       className="rounded-md data-[state=active]:bg-white data-[state=active]:shadow-sm pr-12"
                     >
                       {tab}
                     </TabsTrigger>
-                    
                     <div className="absolute right-1 flex items-center opacity-50 md:opacity-0 group-hover:opacity-100 transition-opacity gap-0.5">
                       <button
                         onClick={(e) => startEditingTab(e, tab)}
                         className="p-1 rounded-full text-slate-400 hover:text-emerald-600 hover:bg-slate-200/60 transition-colors"
                         title={`Rename ${tab} category`}
                       >
-                        <Pencil color='black' className="w-3 h-3" />
+                        <Pencil color="black" className="w-3 h-3" />
                       </button>
                       <button
                         onClick={(e) => handleDeleteTabClick(e, tab)}
                         className="p-1 rounded-full text-slate-400 hover:text-red-500 hover:bg-slate-200/60 transition-colors"
                         title={`Delete ${tab} category`}
                       >
-                        <Trash2 color='red' className="w-3 h-3" />
+                        <Trash2 color="red" className="w-3 h-3" />
                       </button>
                     </div>
                   </>
@@ -396,8 +507,13 @@ export default function OutfitPage() {
             );
           })}
 
-          <Button variant="ghost" size="sm" onClick={addNewTab} className="ml-2 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50">
-            <Plus className="w-4 h-4 mr-1"/> Add Category
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={addNewTab}
+            className="ml-2 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+          >
+            <Plus className="w-4 h-4 mr-1" /> Add Category
           </Button>
         </TabsList>
 
@@ -407,9 +523,9 @@ export default function OutfitPage() {
               {/* Toggled Upload UI */}
               {!showAddMenu ? (
                 <div className="flex justify-start mb-4">
-                  <Button 
-                    onClick={() => setShowAddMenu(true)} 
-                    variant="outline" 
+                  <Button
+                    onClick={() => setShowAddMenu(true)}
+                    variant="outline"
                     className="border-dashed border-emerald-300 text-emerald-700 hover:bg-emerald-50 bg-white"
                   >
                     <Plus className="w-4 h-4 mr-2" /> Insert Option
@@ -417,35 +533,80 @@ export default function OutfitPage() {
                 </div>
               ) : (
                 <div className="mb-6 p-4 pt-5 bg-slate-50 border border-slate-200 rounded-2xl relative shadow-sm">
-                  <button 
+                  <button
                     onClick={() => setShowAddMenu(false)}
                     className="absolute top-3 right-3 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-colors"
                     title="Close Options"
                   >
                     <X className="w-4 h-4" />
                   </button>
-                  
-                  <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4 pl-1">Insert New Option to {activeTab}</h4>
-                  
+
+                  <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4 pl-1">
+                    Insert New Option to {activeTab}
+                  </h4>
+
                   <div className="flex flex-col xl:flex-row gap-4 xl:items-center">
                     {/* Add Image */}
                     <div className="flex flex-col sm:flex-row w-full xl:w-1/2 gap-2 items-stretch sm:items-center">
-                      <input type="text" placeholder="Image Caption..." value={newCaption} onChange={(e) => setNewCaption(e.target.value)} className="flex-1 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white" />
-                      <input type="file" ref={fileInputRef} onChange={handleUpload} className="hidden" accept="image/*" />
-                      <Button onClick={() => fileInputRef.current?.click()} disabled={uploading} className="bg-emerald-600 hover:bg-emerald-700 whitespace-nowrap">
-                        {uploading ? <Loader2 className="animate-spin w-4 h-4 mr-2" /> : <ImageIcon className="w-4 h-4 mr-2" />} Upload Image
+                      <input
+                        type="text"
+                        placeholder="Image Caption..."
+                        value={newCaption}
+                        onChange={(e) => setNewCaption(e.target.value)}
+                        className="flex-1 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white"
+                      />
+                      <input
+                        type="file"
+                        ref={fileInputRef}
+                        onChange={handleUpload}
+                        className="hidden"
+                        accept="image/*"
+                      />
+                      <Button
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={uploading}
+                        className="bg-emerald-600 hover:bg-emerald-700 whitespace-nowrap"
+                      >
+                        {uploading ? (
+                          <Loader2 className="animate-spin w-4 h-4 mr-2" />
+                        ) : (
+                          <ImageIcon className="w-4 h-4 mr-2" />
+                        )}{" "}
+                        Upload Image
                       </Button>
                     </div>
-                    
+
                     {/* Vertical Divider (desktop) */}
                     <div className="hidden xl:block w-px h-10 bg-slate-200" />
-                    
+
                     {/* Add Link */}
                     <div className="flex flex-col sm:flex-row w-full xl:w-1/2 gap-2 items-stretch sm:items-center">
-                      <input type="text" placeholder="Link Title..." value={newLinkTitle} onChange={(e) => setNewLinkTitle(e.target.value)} className="w-full sm:w-1/3 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white" />
-                      <input type="url" placeholder="https://..." value={newLinkUrl} onChange={(e) => setNewLinkUrl(e.target.value)} className="flex-1 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white" />
-                      <Button onClick={handleAddLink} disabled={addingLink || !newLinkUrl.trim()} variant="outline" className="border-emerald-600 text-emerald-700 whitespace-nowrap bg-white">
-                        {addingLink ? <Loader2 className="animate-spin w-4 h-4 mr-2" /> : <LinkIcon className="w-4 h-4 mr-2" />} Add Link
+                      <input
+                        type="text"
+                        placeholder="Link Title..."
+                        value={newLinkTitle}
+                        onChange={(e) => setNewLinkTitle(e.target.value)}
+                        className="w-full sm:w-1/3 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white"
+                      />
+                      <input
+                        type="url"
+                        placeholder="https://..."
+                        value={newLinkUrl}
+                        onChange={(e) => setNewLinkUrl(e.target.value)}
+                        className="flex-1 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white"
+                      />
+                      <Button
+                        onClick={handleAddLink}
+                        disabled={addingLink || !newLinkUrl.trim()}
+                        variant="outline"
+                        className="border-emerald-600 text-emerald-700 whitespace-nowrap bg-white"
+                      >
+                        {addingLink ? (
+                          <Loader2 className="animate-spin w-4 h-4 mr-2" />
+                        ) : (
+                          <LinkIcon className="w-4 h-4 mr-2" />
+                        )}{" "}
+                        Add Link
                       </Button>
                     </div>
                   </div>
@@ -462,18 +623,18 @@ export default function OutfitPage() {
                   activeItems.map((item) => {
                     if (item.is_link) {
                       return (
-                        <Card 
-                          key={item.id} 
+                        <Card
+                          key={item.id}
                           className="relative group p-4 border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between bg-emerald-50/30"
                         >
                           <div className="space-y-2">
                             <div className="flex items-center gap-2 text-emerald-700 font-semibold text-xs uppercase tracking-wide">
                               <LinkIcon className="w-3.5 h-3.5" /> Link Item
                             </div>
-                            <a 
-                              href={item.content} 
-                              target="_blank" 
-                              rel="noopener noreferrer" 
+                            <a
+                              href={item.content}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="text-sm font-medium text-slate-800 hover:text-emerald-700 line-clamp-3 flex items-start gap-1 break-words hyphens-auto"
                             >
                               {item.text || item.content}
@@ -482,14 +643,14 @@ export default function OutfitPage() {
                           </div>
 
                           <div className="flex justify-end gap-1.5 mt-4 pt-2 border-t border-slate-100">
-                            <button 
+                            <button
                               onClick={(e) => openEditModal(e, item)}
                               className="bg-white/90 hover:bg-white text-slate-700 p-1.5 rounded-full shadow-sm transition-colors border"
                               title="Edit Link"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
-                            <button 
+                            <button
                               onClick={(e) => handleDeleteItemClick(e, item.id)}
                               className="bg-red-500 hover:bg-red-600 text-white p-1.5 rounded-full shadow-sm transition-colors"
                               title="Delete Link"
@@ -502,52 +663,59 @@ export default function OutfitPage() {
                     }
 
                     return (
-                      <Card 
-                        key={item.id} 
-                        onClick={() => setSelectedImage(item)}
+                      <Card
+                        key={item.id}
+                        onClick={() => handleImageClick(item)}
                         className="relative group p-2 overflow-hidden border-slate-200 shadow-sm cursor-pointer hover:shadow-md transition-shadow flex flex-col justify-between"
                       >
                         <div>
                           <div className="relative overflow-hidden rounded">
-                            <img src={item.content} alt={item.text || "Outfit"} className="w-full h-56 object-cover rounded group-hover:scale-105 transition-transform duration-300" />
-                            
+                            <img
+                              src={item.content}
+                              alt={item.text || "Outfit"}
+                              className="w-full h-56 object-cover rounded group-hover:scale-105 transition-transform duration-300"
+                            />
                             <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white pointer-events-none">
                               <Maximize2 className="w-6 h-6" />
                             </div>
                           </div>
 
-                          {/* PROPERLY TYPED AND PLACED LINK LOGIC */}
-                          {item.text && item.text !== 'Outfit Image' && (
-                            <p className="mt-2 text-xs font-medium text-slate-700 px-1 break-words hyphens-auto line-clamp-3" title={item.text}>
-                              {item.text.split(/(https?:\/\/[^\s]+)/g).map((part: string, index: number) =>
-                                /^https?:\/\/[^\s]+$/.test(part) ? (
-                                  <a
-                                    key={index}
-                                    href={part}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={(e) => e.stopPropagation()} // Prevents the image lightbox from opening
-                                    className="text-emerald-600 underline hover:text-emerald-700"
-                                  >
-                                    {part}
-                                  </a>
-                                ) : (
-                                  part
-                                )
-                              )}
+                          {item.text && item.text !== "Outfit Image" && (
+                            <p
+                              className="mt-2 text-xs font-medium text-slate-700 px-1 break-words hyphens-auto line-clamp-3"
+                              title={item.text}
+                            >
+                              {item.text
+                                .split(/(https?:\/\/[^\s]+)/g)
+                                .map((part: string, index: number) =>
+                                  /^https?:\/\/[^\s]+$/.test(part) ? (
+                                    <a
+                                      key={index}
+                                      href={part}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="text-emerald-600 underline hover:text-emerald-700"
+                                    >
+                                      {part}
+                                    </a>
+                                  ) : (
+                                    part
+                                  )
+                                )}
                             </p>
                           )}
                         </div>
 
                         <div className="absolute top-3 right-3 flex gap-1.5 opacity-90 md:opacity-0 group-hover:opacity-100 transition-all z-10">
-                          <button 
+                          <button
                             onClick={(e) => openEditModal(e, item)}
                             className="bg-white/90 hover:bg-white text-slate-700 p-1.5 rounded-full shadow-md transition-colors"
                             title="Edit Image or Caption"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
-                          <button 
+                          <button
                             onClick={(e) => handleDeleteItemClick(e, item.id)}
                             className="bg-red-500 hover:bg-red-600 text-white p-1.5 rounded-full shadow-md transition-colors"
                             title="Delete Photo"
@@ -564,30 +732,36 @@ export default function OutfitPage() {
           ) : (
             <div className="p-12 mt-6 text-center text-slate-500 bg-slate-50 border-2 border-dashed border-slate-200 rounded-xl">
               <Plus className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-medium">Please add a category tab to start uploading outfits.</p>
+              <p className="text-sm font-medium">
+                Please add a category tab to start uploading outfits.
+              </p>
             </div>
           )}
         </TabsContent>
       </Tabs>
 
       {/* --- UNIFIED DELETE CONFIRMATION MODAL --- */}
-      <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-xl font-semibold text-slate-900">Confirm Deletion</DialogTitle>
+            <DialogTitle className="text-xl font-semibold text-slate-900">
+              Confirm Deletion
+            </DialogTitle>
           </DialogHeader>
           <div className="py-2 text-slate-600">
-            {deleteTarget?.type === 'item' 
+            {deleteTarget?.type === "item"
               ? "Are you sure you want to delete this item? This action cannot be undone."
-              : `Are you sure you want to delete the "${deleteTarget?.name}" category and all its images/links? This action cannot be undone.`
-            }
+              : `Are you sure you want to delete the "${deleteTarget?.name}" category and all its images/links? This action cannot be undone.`}
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>
               Cancel
             </Button>
-            <Button 
-              className="bg-red-600 hover:bg-red-700 text-white" 
+            <Button
+              className="bg-red-600 hover:bg-red-700 text-white"
               onClick={handleConfirmDelete}
             >
               Delete
@@ -597,27 +771,34 @@ export default function OutfitPage() {
       </Dialog>
 
       {/* --- EDIT CAPTION & IMAGE MODAL --- */}
-      <Dialog open={!!editingItem} onOpenChange={(open) => !open && setEditingItem(null)}>
+      <Dialog
+        open={!!editingItem}
+        onOpenChange={(open) => !open && setEditingItem(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Outfit Card</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 my-2">
             <div>
-              <label className="text-xs font-semibold text-slate-500 mb-1 block">Image Preview</label>
+              <label className="text-xs font-semibold text-slate-500 mb-1 block">
+                Image Preview
+              </label>
               <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50 h-48 flex items-center justify-center">
-                <img 
-                  src={editPreviewUrl || editingItem?.content} 
-                  alt="Edit preview" 
+                <img
+                  src={editPreviewUrl || editingItem?.content}
+                  alt="Edit preview"
                   className="h-full w-full object-contain"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-500 mb-1 block">Replace Image File</label>
-              <input 
-                type="file" 
+              <label className="text-xs font-semibold text-slate-500 mb-1 block">
+                Replace Image File
+              </label>
+              <input
+                type="file"
                 ref={editFileInputRef}
                 accept="image/*"
                 className="hidden"
@@ -629,8 +810,8 @@ export default function OutfitPage() {
                   }
                 }}
               />
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 onClick={() => editFileInputRef.current?.click()}
                 className="w-full text-xs text-slate-600"
               >
@@ -640,8 +821,10 @@ export default function OutfitPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-500 mb-1 block">Caption</label>
-              <input 
+              <label className="text-xs font-semibold text-slate-500 mb-1 block">
+                Caption
+              </label>
+              <input
                 type="text"
                 placeholder="Enter caption..."
                 value={editCaption}
@@ -652,44 +835,98 @@ export default function OutfitPage() {
           </div>
 
           <div className="flex justify-end gap-2 mt-4">
-            <Button variant="ghost" onClick={() => setEditingItem(null)}>Cancel</Button>
-            <Button onClick={handleSaveEdit} disabled={savingEdit} className="bg-emerald-600 hover:bg-emerald-700">
-              {savingEdit ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null}
+            <Button variant="ghost" onClick={() => setEditingItem(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveEdit}
+              disabled={savingEdit}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              {savingEdit ? (
+                <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+              ) : null}{" "}
               Save Changes
             </Button>
           </div>
         </DialogContent>
       </Dialog>
 
-      {/* --- FULL SCREEN PHOTO LIGHTBOX --- */}
-      <Dialog open={!!selectedImage} onOpenChange={(open) => !open && setSelectedImage(null)}>
-        <DialogContent className="max-w-4xl p-2 bg-black/95 border-none flex flex-col items-center justify-center sm:rounded-2xl">
-          <DialogTitle className="sr-only">Full Screen Outfit View</DialogTitle>
-          {selectedImage && (
-            <div className="relative w-full max-h-[85vh] flex flex-col items-center justify-center">
-              <img 
-                src={selectedImage.content} 
-                alt={selectedImage.text || "Full Outfit Preview"} 
-                className="max-w-full max-h-[75vh] object-contain rounded-lg" 
+      {/* --- FULL SCREEN PHOTO LIGHTBOX WITH ARROW & KEYBOARD NAVIGATION --- */}
+      {activePreviewItem && previewIndex !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col justify-between p-4 sm:p-6"
+          onClick={() => setPreviewIndex(null)}
+        >
+          {/* Top Bar */}
+          <div
+            className="flex items-center justify-between text-white gap-4 max-w-6xl w-full mx-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="text-xs font-medium bg-white/15 px-2.5 py-1 rounded-full">
+              {previewIndex + 1} / {activePhotos.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewIndex(null)}
+              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              title="Close Preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Center Image with Left/Right Arrows */}
+          <div className="relative flex-1 flex items-center justify-center my-4 max-w-6xl w-full mx-auto min-h-0">
+            {activePhotos.length > 1 && (
+              <button
+                type="button"
+                onClick={handlePrevPhoto}
+                className="absolute left-0 sm:-left-2 z-10 p-2.5 sm:p-3 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 transition-colors cursor-pointer shadow-lg"
+                title="Previous"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+            )}
+
+            <div
+              className="w-full h-full flex items-center justify-center px-12 sm:px-16"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                key={activePreviewItem.id}
+                src={activePreviewItem.content}
+                alt={activePreviewItem.text || "Full Outfit Preview"}
+                className="max-h-[75vh] max-w-full object-contain rounded-lg shadow-2xl select-none"
               />
-              
-              {selectedImage.text && selectedImage.text !== 'Outfit Image' && (
-                <p className="mt-3 text-sm text-slate-200 text-center font-medium bg-white/10 px-4 py-2 rounded-xl backdrop-blur-sm max-w-md break-words hyphens-auto">
-                  {selectedImage.text}
+            </div>
+
+            {activePhotos.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextPhoto}
+                className="absolute right-0 sm:-right-2 z-10 p-2.5 sm:p-3 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 transition-colors cursor-pointer shadow-lg"
+                title="Next"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            )}
+          </div>
+
+          {/* Bottom Caption */}
+          <div
+            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activePreviewItem.text &&
+              activePreviewItem.text !== "Outfit Image" && (
+                <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block break-words hyphens-auto">
+                  {activePreviewItem.text}
                 </p>
               )}
-
-              <button 
-                onClick={() => setSelectedImage(null)}
-                className="absolute -top-3 -right-3 bg-white/20 hover:bg-white/40 text-white rounded-full p-2 backdrop-blur-md transition-colors"
-                title="Close Preview"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

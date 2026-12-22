@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { 
   Plus, Trash2, Pencil, X, Image as ImageIcon, FolderPlus, Check, Maximize2, ShoppingBag,
-  Link as LinkIcon, ExternalLink
+  Link as LinkIcon, ExternalLink, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,8 +21,6 @@ export default function OptionsPage() {
     addOptionItem,
     updateOptionItem,
     deleteOptionItem,
-    selectedPhoto,
-    setSelectedPhoto,
   } = useOptions();
 
   // New Tab Input State
@@ -52,12 +50,62 @@ export default function OptionsPage() {
   const [editingFile, setEditingFile] = useState<File | null>(null);
   const [editingPreview, setEditingPreview] = useState<string | null>(null);
 
+  // Lightbox index state
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
   // Unified Delete Confirmation State
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: 'item'; id: string }
     | { type: 'tab'; id: string; label: string }
     | null
   >(null);
+
+  // All actual image items in the active tab (excluding link-only items)
+  const photoItems = useMemo(() => {
+    return items.filter((item) => {
+      if (!item.imageUrl) return false;
+      const isSupabase =
+        item.imageUrl.includes("supabase.co") || item.imageUrl.includes("supabase.in");
+      const isExternalUrlLink = !isSupabase && item.imageUrl.startsWith("http");
+      return !isExternalUrlLink;
+    });
+  }, [items]);
+
+  const activePreviewItem =
+    previewIndex !== null && photoItems[previewIndex] ? photoItems[previewIndex] : null;
+
+  const handlePrevPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (previewIndex === null || photoItems.length <= 1) return;
+    setPreviewIndex((previewIndex - 1 + photoItems.length) % photoItems.length);
+  };
+
+  const handleNextPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (previewIndex === null || photoItems.length <= 1) return;
+    setPreviewIndex((previewIndex + 1) % photoItems.length);
+  };
+
+  useEffect(() => {
+    if (previewIndex === null) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" && photoItems.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev - 1 + photoItems.length) % photoItems.length
+        );
+      } else if (e.key === "ArrowRight" && photoItems.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev + 1) % photoItems.length
+        );
+      } else if (e.key === "Escape") {
+        setPreviewIndex(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [previewIndex, photoItems.length]);
 
   // Handlers
   const handleAddTabSubmit = () => {
@@ -142,11 +190,12 @@ export default function OptionsPage() {
       await deleteTab(deleteTarget.id);
     }
 
+    setPreviewIndex(null);
     setDeleteTarget(null);
   };
 
   return (
-    <div className="min-h-screen p-4 md:p-10 max-w-7xl mx-auto space-y-8 mx-auto">
+    <div className="min-h-screen p-4 md:p-10 max-w-7xl mx-auto space-y-8">
       {/* Header */}
       <div>
         <h1 className="text-3xl font-serif font-bold text-emerald-900 flex items-center gap-3">
@@ -245,6 +294,7 @@ export default function OptionsPage() {
                       onClick={() => {
                         setActiveTab(tab.id);
                         setEditingItemId(null);
+                        setPreviewIndex(null);
                       }}
                       className="outline-none"
                     >
@@ -419,11 +469,8 @@ export default function OptionsPage() {
             {items.map((item) => {
               const rawCaption = item.caption || "";
               
-              // --- FIX: Unified Link Detection ---
-              // Check if the URL belongs to your Supabase image storage
+              // Unified Link Detection
               const isSupabase = item.imageUrl?.includes('supabase.co') || item.imageUrl?.includes('supabase.in');
-              
-              // It is a link if the imageUrl is external (not Supabase) OR if the caption contains a link
               const isExternalUrlLink = !!(item.imageUrl && !isSupabase && item.imageUrl.startsWith('http'));
               const isPureLinkItem = isExternalUrlLink || (!item.imageUrl && /(https?:\/\/[^\s]+)/.test(rawCaption));
               
@@ -432,11 +479,9 @@ export default function OptionsPage() {
                 
               if (isPureLinkItem) {
                 if (isExternalUrlLink) {
-                  // Handle links created by AllOutfitsPage
                   linkUrl = item.imageUrl as string;
                   linkTitle = (rawCaption && rawCaption !== "Option Choice") ? rawCaption : linkUrl;
                 } else {
-                  // Handle legacy links created by OptionsPage
                   const match = rawCaption.match(/(https?:\/\/[^\s]+)/);
                   if (match) {
                     linkUrl = match[0];
@@ -452,6 +497,8 @@ export default function OptionsPage() {
                 lower.includes("untitled caption") || 
                 lower.includes("option choice") || 
                 lower.includes("outfit image");
+
+              const photoIdx = photoItems.findIndex((p) => p.id === item.id);
 
               return (
                 <div
@@ -516,7 +563,7 @@ export default function OptionsPage() {
                         <div className="space-y-3">
                           {item.imageUrl && (
                             <div 
-                              onClick={() => setSelectedPhoto(item.imageUrl || null)}
+                              onClick={() => photoIdx !== -1 && setPreviewIndex(photoIdx)}
                               className="relative group cursor-pointer w-full h-48 rounded-xl overflow-hidden border border-slate-100"
                             >
                               <img 
@@ -603,22 +650,83 @@ export default function OptionsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* --- FULL SCREEN LIGHTBOX --- */}
-      <Dialog open={!!selectedPhoto} onOpenChange={(open) => !open && setSelectedPhoto(null)}>
-        <DialogContent className="max-w-4xl p-2 bg-black/90 border-none flex items-center justify-center">
-          {selectedPhoto && (
-            <div className="relative w-full max-h-[85vh] flex items-center justify-center">
-              <img src={selectedPhoto} alt="Full view" className="max-w-full max-h-[85vh] object-contain rounded-lg" />
-              <button 
-                onClick={() => setSelectedPhoto(null)}
-                className="absolute -top-3 -right-3 bg-white/20 hover:bg-white/40 text-white rounded-full p-2"
+      {/* --- FULL SCREEN LIGHTBOX WITH ARROW NAVIGATION --- */}
+      {activePreviewItem && previewIndex !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col justify-between p-4 sm:p-6"
+          onClick={() => setPreviewIndex(null)}
+        >
+          {/* Top Bar */}
+          <div
+            className="flex items-center justify-between text-white gap-4 max-w-6xl w-full mx-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="text-xs font-medium bg-white/15 px-2.5 py-1 rounded-full">
+              {previewIndex + 1} / {photoItems.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewIndex(null)}
+              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              title="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Center Image with Left/Right Arrows */}
+          <div className="relative flex-1 flex items-center justify-center my-4 max-w-6xl w-full mx-auto min-h-0">
+            {photoItems.length > 1 && (
+              <button
+                type="button"
+                onClick={handlePrevPhoto}
+                className="absolute left-0 sm:-left-2 z-10 p-2.5 sm:p-3 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 transition-colors cursor-pointer shadow-lg"
+                title="Previous"
               >
-                <X className="w-5 h-5" />
+                <ChevronLeft className="w-6 h-6" />
               </button>
+            )}
+
+            <div
+              className="w-full h-full flex items-center justify-center px-12 sm:px-16"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                key={activePreviewItem.id}
+                src={activePreviewItem.imageUrl}
+                alt={activePreviewItem.caption || "Full view"}
+                className="max-h-[75vh] max-w-full object-contain rounded-lg shadow-2xl select-none"
+              />
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
+
+            {photoItems.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextPhoto}
+                className="absolute right-0 sm:-right-2 z-10 p-2.5 sm:p-3 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 transition-colors cursor-pointer shadow-lg"
+                title="Next"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            )}
+          </div>
+
+          {/* Bottom Caption */}
+          <div
+            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activePreviewItem.caption &&
+              !activePreviewItem.caption.toLowerCase().includes("untitled caption") &&
+              !activePreviewItem.caption.toLowerCase().includes("option choice") &&
+              !activePreviewItem.caption.toLowerCase().includes("outfit image") && (
+                <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block">
+                  {activePreviewItem.caption}
+                </p>
+              )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
