@@ -12,7 +12,16 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useVendors } from "@/hooks/useVendors";
-import { defaultEvents } from "@/components//layout/leftsidebar";
+import { defaultEvents } from "@/components/layout/leftsidebar";
+
+interface EventItem {
+  id?: string;
+  name: string;
+  date?: string;
+  place?: string;
+  link: string;
+  color: string;
+}
 
 type BookingStatus = 'In Progress' | 'Confirmed' | 'Canceled';
 
@@ -222,6 +231,28 @@ function VendorsTracker() {
   const [itemToDelete, setItemToDelete] = useState<string | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState<{ name: string; count: number } | null>(null);
 
+  const [availableEvents, setAvailableEvents] = useState<EventItem[]>(defaultEvents);
+
+  const fetchEvents = async () => {
+    const { data, error } = await supabase.from("events").select("*");
+    if (error) {
+      console.error("Error fetching events:", error);
+      return;
+    }
+    if (data) {
+      const dbEventLinks = data.map((evt: EventItem) => evt.link);
+      const untouchedDefaults = defaultEvents.filter(
+        (evt) => !dbEventLinks.includes(evt.link)
+      );
+      const combinedEvents = [...untouchedDefaults, ...data].sort((a, b) => {
+        const dateA = a.date || "9999-12-31";
+        const dateB = b.date || "9999-12-31";
+        return dateA.localeCompare(dateB);
+      });
+      setAvailableEvents(combinedEvents);
+    }
+  };
+
   const fetchCategories = async () => {
     setCategoriesLoading(true);
     const { data, error } = await supabase
@@ -248,6 +279,7 @@ function VendorsTracker() {
 
   useEffect(() => {
     fetchCategories();
+    fetchEvents();
   }, []);
 
   const allCategories = useMemo(() => {
@@ -950,20 +982,13 @@ function VendorsTracker() {
                               key={vendor.id}
                               className="bg-emerald-100/60 p-2.5 rounded-lg border border-emerald-200 space-y-1 relative group/vendor"
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex flex-col min-w-0 flex-1 pr-1">
-                                  <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                                    <span className="truncate">{vendor.name}</span>
-                                  </div>
-                                  {vendor.estimatedCost ? (
-                                    <span className="text-xs text-emerald-800 font-medium ml-6 flex items-center mt-0.5">
-                                      ₹{vendor.estimatedCost.toLocaleString("en-IN")}
-                                    </span>
-                                  ) : null}
+                              <div className="flex flex-col gap-1.5">
+                                <div className="flex items-start gap-2 text-emerald-900 font-semibold text-sm">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                                  <span className="break-words">{vendor.name}</span>
                                 </div>
 
-                                <div className="flex items-center gap-1 flex-shrink-0 pt-0.5">
+                                <div className="flex items-center justify-between gap-2 ml-6">
                                   <select
                                     value={vendor.status}
                                     onClick={(e) => e.stopPropagation()}
@@ -974,19 +999,36 @@ function VendorsTracker() {
                                     <option value="Confirmed">Confirmed</option>
                                     <option value="Canceled">Canceled</option>
                                   </select>
-                                  <button onClick={() => { openDialog(item.name); startEditing(vendor); }} className="p-1 text-emerald-700 hover:text-emerald-900 transition-colors" title="Edit Vendor">
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button onClick={() => setItemToDelete(vendor.id)} className="p-1 text-red-500 hover:text-red-700 transition-colors" title="Delete Vendor">
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      onClick={() => { openDialog(item.name); startEditing(vendor); }}
+                                      className="p-1 text-emerald-700 hover:text-emerald-900 transition-colors"
+                                      title="Edit Vendor"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      onClick={() => setItemToDelete(vendor.id)}
+                                      className="p-1 text-red-500 hover:text-red-700 transition-colors"
+                                      title="Delete Vendor"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
+
+                                {vendor.estimatedCost ? (
+                                  <span className="text-xs text-emerald-800 font-medium ml-6 flex items-center">
+                                    ₹{vendor.estimatedCost.toLocaleString("en-IN")}
+                                  </span>
+                                ) : null}
                               </div>
 
                               {vendor.events && vendor.events.length > 0 && (
                                 <div className="flex flex-wrap gap-1 ml-6 mt-1">
-                                  {vendor.events.map(eName => {
-                                    const ev = defaultEvents.find(e => e.name === eName);
+                                  {vendor.events.map((eName: string) => {
+                                    const ev = availableEvents.find((e) => e.name === eName);
                                     return (
                                       <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${ev?.color || 'bg-slate-500'}`}>
                                         {eName}
@@ -1067,30 +1109,10 @@ function VendorsTracker() {
                             <div className="space-y-2">
                               {item.visibleOptions.map((opt) => (
                                 <div key={opt.id} className="flex flex-col gap-1.5 text-xs text-slate-600 bg-slate-50 p-2.5 rounded border border-slate-100 relative group/vendor">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="flex flex-col min-w-0 flex-1 pr-1">
-                                      <span className="font-medium text-slate-700 truncate">{opt.name}</span>
-                                      {opt.estimatedCost ? (
-                                        <span className="text-[11px] text-slate-500 flex items-center font-medium mt-0.5">
-                                          ₹{opt.estimatedCost.toLocaleString("en-IN")}
-                                        </span>
-                                      ) : null}
+                                  <div className="flex flex-col gap-1.5">
+                                    <span className="font-medium text-slate-700 text-sm break-words">{opt.name}</span>
 
-                                      {opt.events && opt.events.length > 0 && (
-                                        <div className="flex flex-wrap gap-1 mt-1">
-                                          {opt.events.map(eName => {
-                                            const ev = defaultEvents.find(e => e.name === eName);
-                                            return (
-                                              <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${ev?.color || 'bg-slate-500'}`}>
-                                                {eName}
-                                              </span>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                    </div>
-
-                                    <div className="flex items-center gap-1 flex-shrink-0">
+                                    <div className="flex items-center justify-between gap-2">
                                       <select
                                         value={opt.status}
                                         onClick={(e) => e.stopPropagation()}
@@ -1101,15 +1123,43 @@ function VendorsTracker() {
                                         <option value="Confirmed">Confirmed</option>
                                         <option value="Canceled">Canceled</option>
                                       </select>
+
                                       <div className="flex items-center gap-0.5">
-                                        <button onClick={() => { openDialog(item.name); startEditing(opt); }} className="p-1 text-slate-500 hover:text-emerald-700" title="Edit Vendor">
+                                        <button
+                                          onClick={() => { openDialog(item.name); startEditing(opt); }}
+                                          className="p-1 text-slate-500 hover:text-emerald-700"
+                                          title="Edit Vendor"
+                                        >
                                           <Pencil className="w-3.5 h-3.5" />
                                         </button>
-                                        <button onClick={() => setItemToDelete(opt.id)} className="p-1 text-slate-400 hover:text-red-600" title="Delete Vendor">
+                                        <button
+                                          onClick={() => setItemToDelete(opt.id)}
+                                          className="p-1 text-slate-400 hover:text-red-600"
+                                          title="Delete Vendor"
+                                        >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
                                       </div>
                                     </div>
+
+                                    {opt.estimatedCost ? (
+                                      <span className="text-[11px] text-slate-500 flex items-center font-medium">
+                                        ₹{opt.estimatedCost.toLocaleString("en-IN")}
+                                      </span>
+                                    ) : null}
+
+                                    {opt.events && opt.events.length > 0 && (
+                                      <div className="flex flex-wrap gap-1">
+                                        {opt.events.map((eName: string) => {
+                                          const ev = availableEvents.find((e) => e.name === eName);
+                                          return (
+                                            <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${ev?.color || 'bg-slate-500'}`}>
+                                              {eName}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   </div>
                                   
                                   {opt.contacts && opt.contacts.length > 0 && (
@@ -1257,15 +1307,15 @@ function VendorsTracker() {
                     Assign to Events
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {defaultEvents.map((evt) => {
+                    {availableEvents.map((evt) => {
                       const isSelected = editSelectedEvents.includes(evt.name);
                       return (
                         <button
-                          key={evt.name}
+                          key={evt.id || evt.name}
                           type="button"
                           onClick={() => {
-                            setEditSelectedEvents(prev => 
-                              isSelected ? prev.filter(e => e !== evt.name) : [...prev, evt.name]
+                            setEditSelectedEvents((prev) =>
+                              isSelected ? prev.filter((e) => e !== evt.name) : [...prev, evt.name]
                             );
                           }}
                           className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
@@ -1438,14 +1488,14 @@ function VendorsTracker() {
                   <p className="text-sm text-slate-400 italic">No options added yet.</p>
                 ) : (
                   <div className="space-y-2">
-                    {currentCategoryData?.options.map((opt) => {
+                    {currentCategoryData?.options.map((opt: VendorOption) => {
                       const isCanceled = opt.status === "Canceled";
                       const isConfirmed = opt.status === "Confirmed";
 
                       return (
                         <div
                           key={opt.id}
-                          className={`p-2.5 rounded-lg border flex items-center justify-between transition-colors ${
+                          className={`p-2.5 rounded-lg border flex flex-col gap-1.5 transition-colors ${
                             isCanceled
                               ? "bg-red-50 border-red-200"
                               : isConfirmed
@@ -1453,34 +1503,15 @@ function VendorsTracker() {
                               : "bg-slate-50 border-slate-200"
                           }`}
                         >
-                          <div className="flex flex-col min-w-0">
-                            <span
-                              className={`text-sm font-medium truncate ${
-                                isCanceled ? "text-red-700 line-through" : "text-slate-800"
-                              }`}
-                            >
-                              {opt.name}
-                            </span>
-                            {opt.estimatedCost ? (
-                              <span className={`text-xs ${isCanceled ? "text-red-500" : "text-slate-500"}`}>
-                                ₹{opt.estimatedCost.toLocaleString("en-IN")}
-                              </span>
-                            ) : null}
-                            
-                            {opt.events && opt.events.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {opt.events.map(eName => {
-                                  const ev = defaultEvents.find(e => e.name === eName);
-                                  return (
-                                    <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${isCanceled ? "bg-red-300" : (ev?.color || 'bg-slate-500')}`}>
-                                      {eName}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0 ml-4">
+                          <span
+                            className={`text-sm font-medium break-words ${
+                              isCanceled ? "text-red-700 line-through" : "text-slate-800"
+                            }`}
+                          >
+                            {opt.name}
+                          </span>
+
+                          <div className="flex items-center justify-between gap-2">
                             <select
                               value={opt.status}
                               onChange={(e) => handleStatusChange(opt.id, e.target.value as BookingStatus)}
@@ -1490,13 +1521,43 @@ function VendorsTracker() {
                               <option value="Confirmed">Confirmed</option>
                               <option value="Canceled">Canceled</option>
                             </select>
-                            <button onClick={() => startEditing(opt)} className="p-1 text-slate-400 hover:text-emerald-600 rounded bg-white border border-slate-200 transition-colors" title="Edit">
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button onClick={() => setItemToDelete(opt.id)} className="p-1 text-slate-400 hover:text-red-600 rounded bg-white border border-slate-200 transition-colors" title="Delete">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => startEditing(opt)}
+                                className="p-1 text-slate-400 hover:text-emerald-600 rounded bg-white border border-slate-200 transition-colors"
+                                title="Edit"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setItemToDelete(opt.id)}
+                                className="p-1 text-slate-400 hover:text-red-600 rounded bg-white border border-slate-200 transition-colors"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
+
+                          {opt.estimatedCost ? (
+                            <span className={`text-xs ${isCanceled ? "text-red-500" : "text-slate-500"}`}>
+                              ₹{opt.estimatedCost.toLocaleString("en-IN")}
+                            </span>
+                          ) : null}
+
+                          {opt.events && opt.events.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {opt.events.map((eName: string) => {
+                                const ev = availableEvents.find((e) => e.name === eName);
+                                return (
+                                  <span key={eName} className={`text-[9px] px-1.5 py-0.5 rounded text-white ${isCanceled ? "bg-red-300" : (ev?.color || 'bg-slate-500')}`}>
+                                    {eName}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1542,15 +1603,15 @@ function VendorsTracker() {
                       Assign to Events
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {defaultEvents.map((evt) => {
+                      {availableEvents.map((evt) => {
                         const isSelected = newSelectedEvents.includes(evt.name);
                         return (
                           <button
-                            key={evt.name}
+                            key={evt.id || evt.name}
                             type="button"
                             onClick={() => {
-                              setNewSelectedEvents(prev => 
-                                isSelected ? prev.filter(e => e !== evt.name) : [...prev, evt.name]
+                              setNewSelectedEvents((prev) =>
+                                isSelected ? prev.filter((e) => e !== evt.name) : [...prev, evt.name]
                               );
                             }}
                             className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
