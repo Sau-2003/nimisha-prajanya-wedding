@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import {
   Trash2, Plus, ArrowLeft, Loader2, Maximize2, X, Pencil,
   Image as ImageIcon, Link as LinkIcon, ExternalLink, Check,
-  ChevronLeft, ChevronRight
+  ChevronLeft, ChevronRight, FileText
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogTitle, DialogHeader } from "@/components/ui/dialog";
@@ -16,9 +16,9 @@ import { Dialog, DialogContent, DialogTitle, DialogHeader } from "@/components/u
 type OutfitItem = {
   id: string;
   category: string;
-  content: string; // Image URL or Link URL
-  text?: string;   // Image Caption or Link Title
-  is_link: boolean;
+  content: string; // Image URL, Link URL, or Note Body
+  text?: string;   // Image Caption, Link Title, or Note Title
+  item_type: "image" | "link" | "note";
 };
 
 export default function OutfitPage() {
@@ -39,6 +39,11 @@ export default function OutfitPage() {
   const [newLinkTitle, setNewLinkTitle] = useState("");
   const [addingLink, setAddingLink] = useState(false);
 
+  // States for Text Note input
+  const [newNoteTitle, setNewNoteTitle] = useState("");
+  const [newNoteContent, setNewNoteContent] = useState("");
+  const [addingNote, setAddingNote] = useState(false);
+
   const [customTabs, setCustomTabs] = useState<string[]>([]);
 
   // States for Tab Editing
@@ -56,20 +61,29 @@ export default function OutfitPage() {
       outfitItems
         .filter((item) => item.category.startsWith("outfit_"))
         .map((item) =>
-          item.category.replace("outfit_link_", "").replace("outfit_", "")
+          item.category
+            .replace("outfit_link_", "")
+            .replace("outfit_note_", "")
+            .replace("outfit_", "")
         )
     )
   );
   const allTabs = Array.from(new Set([...dbTabs, ...customTabs]));
   const [activeTab, setActiveTab] = useState(allTabs[0] || "");
 
-  // State for Full Screen Lightbox & Editing
+  // State for Full Screen Lightbox & Editing Images
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [editingItem, setEditingItem] = useState<OutfitItem | null>(null);
   const [editCaption, setEditCaption] = useState("");
   const [editFile, setEditFile] = useState<File | null>(null);
   const [editPreviewUrl, setEditPreviewUrl] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // State for Editing Text Notes
+  const [editingNote, setEditingNote] = useState<OutfitItem | null>(null);
+  const [editNoteTitle, setEditNoteTitle] = useState("");
+  const [editNoteContent, setEditNoteContent] = useState("");
+  const [savingNoteEdit, setSavingNoteEdit] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editFileInputRef = useRef<HTMLInputElement>(null);
@@ -80,7 +94,9 @@ export default function OutfitPage() {
       .from("event_items")
       .select("*")
       .eq("event_name", rawName)
-      .or(`category.like.outfit_%,category.like.outfit_link_%`);
+      .or(
+        `category.like.outfit_%,category.like.outfit_link_%,category.like.outfit_note_%`
+      );
 
     if (!error && data) {
       const mappedData: OutfitItem[] = data.map((item: any) => {
@@ -91,16 +107,23 @@ export default function OutfitPage() {
           content.includes("supabase.in/storage");
         const isLegacyLink =
           category.startsWith("outfit_") &&
+          !category.startsWith("outfit_note_") &&
           !isSupabaseImage &&
           content.startsWith("http");
-        const isLink = category.startsWith("outfit_link_") || isLegacyLink;
+
+        let item_type: "image" | "link" | "note" = "image";
+        if (category.startsWith("outfit_note_")) {
+          item_type = "note";
+        } else if (category.startsWith("outfit_link_") || isLegacyLink) {
+          item_type = "link";
+        }
 
         return {
           id: item.id,
           category: item.category,
           content: item.content,
           text: item.text,
-          is_link: isLink,
+          item_type,
         };
       });
       setOutfitItems(mappedData);
@@ -126,14 +149,17 @@ export default function OutfitPage() {
       ? outfitItems.filter(
           (item) =>
             item.category === `outfit_${activeTab}` ||
-            item.category === `outfit_link_${activeTab}`
+            item.category === `outfit_link_${activeTab}` ||
+            item.category === `outfit_note_${activeTab}`
         )
       : [];
   }, [outfitItems, activeTab]);
 
-  // All image items in the currently active tab (excluding links)
+  // All image items in the currently active tab (excluding links and notes)
   const activePhotos = useMemo(() => {
-    return activeItems.filter((item) => !item.is_link && Boolean(item.content));
+    return activeItems.filter(
+      (item) => item.item_type === "image" && Boolean(item.content)
+    );
   }, [activeItems]);
 
   const activePreviewItem =
@@ -149,7 +175,9 @@ export default function OutfitPage() {
   const handlePrevPhoto = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (previewIndex === null || activePhotos.length <= 1) return;
-    setPreviewIndex((previewIndex - 1 + activePhotos.length) % activePhotos.length);
+    setPreviewIndex(
+      (previewIndex - 1 + activePhotos.length) % activePhotos.length
+    );
   };
 
   const handleNextPhoto = (e: React.MouseEvent) => {
@@ -165,7 +193,9 @@ export default function OutfitPage() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft" && activePhotos.length > 1) {
         setPreviewIndex((prev) =>
-          prev === null ? null : (prev - 1 + activePhotos.length) % activePhotos.length
+          prev === null
+            ? null
+            : (prev - 1 + activePhotos.length) % activePhotos.length
         );
       } else if (e.key === "ArrowRight" && activePhotos.length > 1) {
         setPreviewIndex((prev) =>
@@ -261,6 +291,32 @@ export default function OutfitPage() {
     setAddingLink(false);
   };
 
+  const handleAddNote = async () => {
+    if (!newNoteContent.trim() || !activeTab) return;
+    setAddingNote(true);
+    try {
+      const { error: dbError } = await supabase.from("event_items").insert({
+        event_name: rawName,
+        category: `outfit_note_${activeTab}`,
+        text: newNoteTitle.trim() || "",
+        content: newNoteContent.trim(),
+      });
+
+      if (dbError) {
+        alert(`Database Error: ${dbError.message}`);
+      } else {
+        setNewNoteTitle("");
+        setNewNoteContent("");
+        setShowAddMenu(false);
+        fetchOutfits();
+      }
+    } catch (err) {
+      console.error(err);
+      alert("An unexpected error occurred while saving the note.");
+    }
+    setAddingNote(false);
+  };
+
   const handleDeleteItemClick = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     setDeleteTarget({ type: "item", id });
@@ -283,7 +339,7 @@ export default function OutfitPage() {
         .delete()
         .eq("event_name", rawName)
         .or(
-          `category.eq.outfit_${tabToDelete},category.eq.outfit_link_${tabToDelete}`
+          `category.eq.outfit_${tabToDelete},category.eq.outfit_link_${tabToDelete},category.eq.outfit_note_${tabToDelete}`
         );
 
       const updatedCustomTabs = customTabs.filter((tab) => tab !== tabToDelete);
@@ -302,7 +358,7 @@ export default function OutfitPage() {
 
   const openEditModal = (e: React.MouseEvent, item: OutfitItem) => {
     e.stopPropagation();
-    if (item.is_link) {
+    if (item.item_type === "link") {
       const updatedTitle = prompt("Edit Link Title:", item.text);
       const updatedUrl = prompt("Edit URL:", item.content);
       if (updatedUrl !== null) {
@@ -317,6 +373,14 @@ export default function OutfitPage() {
       }
       return;
     }
+
+    if (item.item_type === "note") {
+      setEditingNote(item);
+      setEditNoteTitle(item.text || "");
+      setEditNoteContent(item.content || "");
+      return;
+    }
+
     setEditingItem(item);
     setEditCaption(item.text === "Outfit Image" ? "" : item.text || "");
     setEditFile(null);
@@ -373,6 +437,32 @@ export default function OutfitPage() {
     setSavingEdit(false);
   };
 
+  const handleSaveNoteEdit = async () => {
+    if (!editingNote || !editNoteContent.trim()) return;
+    setSavingNoteEdit(true);
+
+    try {
+      const { error: updateError } = await supabase
+        .from("event_items")
+        .update({
+          text: editNoteTitle.trim(),
+          content: editNoteContent.trim(),
+        })
+        .eq("id", editingNote.id);
+
+      if (updateError) {
+        alert(`Update Error: ${updateError.message}`);
+      } else {
+        setEditingNote(null);
+        fetchOutfits();
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Failed to save note changes.");
+    }
+    setSavingNoteEdit(false);
+  };
+
   const addNewTab = () => {
     const name = prompt("Enter new outfit category (e.g., Sangeet, Reception):");
     if (name && name.trim()) {
@@ -408,6 +498,12 @@ export default function OutfitPage() {
       .eq("event_name", rawName)
       .eq("category", `outfit_link_${oldName}`);
 
+    await supabase
+      .from("event_items")
+      .update({ category: `outfit_note_${newName}` })
+      .eq("event_name", rawName)
+      .eq("category", `outfit_note_${oldName}`);
+
     setCustomTabs((prev) =>
       prev.map((tab) => (tab === oldName ? newName : tab))
     );
@@ -418,10 +514,29 @@ export default function OutfitPage() {
     fetchOutfits();
   };
 
+  const renderTextWithLinks = (text: string) => {
+    return text.split(/(https?:\/\/[^\s]+)/g).map((part, index) =>
+      /^https?:\/\/[^\s]+$/.test(part) ? (
+        <a
+          key={index}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="text-emerald-600 underline hover:text-emerald-700"
+        >
+          {part}
+        </a>
+      ) : (
+        part
+      )
+    );
+  };
+
   if (loading)
     return (
       <div className="p-12 text-center text-emerald-600">
-        Loading Outfits & Links...
+        Loading Outfits &amp; Notes...
       </div>
     );
 
@@ -532,7 +647,7 @@ export default function OutfitPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="mb-6 p-4 pt-5 bg-slate-50 border border-slate-200 rounded-2xl relative shadow-sm">
+                <div className="mb-6 p-4 pt-5 bg-slate-50 border border-slate-200 rounded-2xl relative shadow-sm space-y-4">
                   <button
                     onClick={() => setShowAddMenu(false)}
                     className="absolute top-3 right-3 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-colors"
@@ -541,7 +656,7 @@ export default function OutfitPage() {
                     <X className="w-4 h-4" />
                   </button>
 
-                  <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4 pl-1">
+                  <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider pl-1">
                     Insert New Option to {activeTab}
                   </h4>
 
@@ -610,18 +725,52 @@ export default function OutfitPage() {
                       </Button>
                     </div>
                   </div>
+
+                  {/* Horizontal Divider */}
+                  <div className="h-px bg-slate-200" />
+
+                  {/* Add Text Note */}
+                  <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-start">
+                    <input
+                      type="text"
+                      placeholder="Note Title (optional)..."
+                      value={newNoteTitle}
+                      onChange={(e) => setNewNoteTitle(e.target.value)}
+                      className="w-full sm:w-1/4 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white"
+                    />
+                    <textarea
+                      placeholder="Write outfit notes, measurements, tailor details, or reminders..."
+                      value={newNoteContent}
+                      onChange={(e) => setNewNoteContent(e.target.value)}
+                      rows={2}
+                      className="flex-1 border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 bg-white resize-y min-h-[40px]"
+                    />
+                    <Button
+                      onClick={handleAddNote}
+                      disabled={addingNote || !newNoteContent.trim()}
+                      variant="outline"
+                      className="border-emerald-600 text-emerald-700 whitespace-nowrap bg-white sm:self-end"
+                    >
+                      {addingNote ? (
+                        <Loader2 className="animate-spin w-4 h-4 mr-2" />
+                      ) : (
+                        <FileText className="w-4 h-4 mr-2" />
+                      )}{" "}
+                      Add Text
+                    </Button>
+                  </div>
                 </div>
               )}
 
-              {/* Items Grid (Images & Links) */}
+              {/* Items Grid (Images, Links & Text Notes) */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-2">
                 {activeItems.length === 0 ? (
                   <div className="col-span-full p-8 text-center text-slate-400 border-2 border-dashed rounded-xl bg-slate-50">
-                    No images or links added for {activeTab} yet.
+                    No images, links, or notes added for {activeTab} yet.
                   </div>
                 ) : (
                   activeItems.map((item) => {
-                    if (item.is_link) {
+                    if (item.item_type === "link") {
                       return (
                         <Card
                           key={item.id}
@@ -662,6 +811,44 @@ export default function OutfitPage() {
                       );
                     }
 
+                    if (item.item_type === "note") {
+                      return (
+                        <Card
+                          key={item.id}
+                          className="relative group p-4 border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between bg-amber-50/40"
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2 text-amber-700 font-semibold text-xs uppercase tracking-wide">
+                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                {item.text || "Text Note"}
+                              </span>
+                            </div>
+                            <p className="text-sm text-slate-700 whitespace-pre-wrap break-words hyphens-auto">
+                              {renderTextWithLinks(item.content)}
+                            </p>
+                          </div>
+
+                          <div className="flex justify-end gap-1.5 mt-4 pt-2 border-t border-amber-100/80">
+                            <button
+                              onClick={(e) => openEditModal(e, item)}
+                              className="bg-white/90 hover:bg-white text-slate-700 p-1.5 rounded-full shadow-sm transition-colors border"
+                              title="Edit Note"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => handleDeleteItemClick(e, item.id)}
+                              className="bg-red-500 hover:bg-red-600 text-white p-1.5 rounded-full shadow-sm transition-colors"
+                              title="Delete Note"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </Card>
+                      );
+                    }
+
                     return (
                       <Card
                         key={item.id}
@@ -685,24 +872,7 @@ export default function OutfitPage() {
                               className="mt-2 text-xs font-medium text-slate-700 px-1 break-words hyphens-auto line-clamp-3"
                               title={item.text}
                             >
-                              {item.text
-                                .split(/(https?:\/\/[^\s]+)/g)
-                                .map((part: string, index: number) =>
-                                  /^https?:\/\/[^\s]+$/.test(part) ? (
-                                    <a
-                                      key={index}
-                                      href={part}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="text-emerald-600 underline hover:text-emerald-700"
-                                    >
-                                      {part}
-                                    </a>
-                                  ) : (
-                                    part
-                                  )
-                                )}
+                              {renderTextWithLinks(item.text)}
                             </p>
                           )}
                         </div>
@@ -754,7 +924,7 @@ export default function OutfitPage() {
           <div className="py-2 text-slate-600">
             {deleteTarget?.type === "item"
               ? "Are you sure you want to delete this item? This action cannot be undone."
-              : `Are you sure you want to delete the "${deleteTarget?.name}" category and all its images/links? This action cannot be undone.`}
+              : `Are you sure you want to delete the "${deleteTarget?.name}" category and all its images, links, and notes? This action cannot be undone.`}
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>
@@ -844,6 +1014,61 @@ export default function OutfitPage() {
               className="bg-emerald-600 hover:bg-emerald-700"
             >
               {savingEdit ? (
+                <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+              ) : null}{" "}
+              Save Changes
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* --- EDIT TEXT NOTE MODAL --- */}
+      <Dialog
+        open={!!editingNote}
+        onOpenChange={(open) => !open && setEditingNote(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Text Note</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 my-2">
+            <div>
+              <label className="text-xs font-semibold text-slate-500 mb-1 block">
+                Title (optional)
+              </label>
+              <input
+                type="text"
+                placeholder="Enter note title..."
+                value={editNoteTitle}
+                onChange={(e) => setEditNoteTitle(e.target.value)}
+                className="w-full border p-2 rounded-lg outline-none text-sm focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-500 mb-1 block">
+                Note Text
+              </label>
+              <textarea
+                placeholder="Write your note..."
+                value={editNoteContent}
+                onChange={(e) => setEditNoteContent(e.target.value)}
+                rows={4}
+                className="w-full border p-2 rounded-lg outline-none text-sm focus:border-emerald-500 resize-y"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="ghost" onClick={() => setEditingNote(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveNoteEdit}
+              disabled={savingNoteEdit || !editNoteContent.trim()}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              {savingNoteEdit ? (
                 <Loader2 className="w-4 h-4 mr-1 animate-spin" />
               ) : null}{" "}
               Save Changes
