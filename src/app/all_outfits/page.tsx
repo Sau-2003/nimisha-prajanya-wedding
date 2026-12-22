@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
+import { defaultEvents } from "@/components/layout/leftsidebar";
 import {
   Image as ImageIcon, Calendar, Maximize2, X, Link as LinkIcon,
   ExternalLink, ShoppingBag, Pencil, Trash2, Loader2, Plus, FolderPlus,
@@ -29,24 +30,11 @@ interface OptionTab {
   label: string;
 }
 
-// Base predefined events list (merged dynamically with custom & DB events)
-const DEFAULT_PREDEFINED_EVENTS = [
-  'Puja',
-  'Mehendi',
-  'Check In',
-  'Tilak',
-  'Sangeet',
-  'Haldi',
-  'Reception',
-  'Phere',
-  'Pagphere',
-  'Vidai'
-];
-
-// --- Helper to Title Case event names for matching ---
+// --- Helper to Title Case event names (and normalize URL hyphens) ---
 const toTitleCase = (str: string) => {
   if (!str) return 'General';
   return str
+    .replace(/-/g, ' ')
     .trim()
     .split(/\s+/)
     .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
@@ -392,10 +380,14 @@ export default function AllOutfitsPage() {
   const [outfits, setOutfits] = useState<ParsedOutfit[]>([]);
   const [optionTabs, setOptionTabs] = useState<OptionTab[]>([]);
 
+  // Events synced directly from Dashboard (defaultEvents + Supabase `events` table)
+  const [dashboardEvents, setDashboardEvents] = useState<string[]>(
+    defaultEvents.map(evt => toTitleCase(evt.name))
+  );
+
   // State to hold empty tabs created by the user before they add items
   const [customTabs, setCustomTabs] = useState<string[]>([]);
   const [simpleTabs, setSimpleTabs] = useState<string[]>([]); // Track tabs with "no sections"
-  const [customEvents, setCustomEvents] = useState<string[]>([]); // Persisted user-added events
 
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<string>("Ideas");
@@ -460,10 +452,6 @@ export default function AllOutfitsPage() {
   const [newTabName, setNewTabName] = useState("");
   const [newTabType, setNewTabType] = useState<'events' | 'simple'>('events');
 
-  // Add Custom Event Modal States
-  const [showAddEventModal, setShowAddEventModal] = useState(false);
-  const [newEventName, setNewEventName] = useState("");
-
   // Tab Rename States
   const [editingTabName, setEditingTabName] = useState<string | null>(null);
   const [editTabInput, setEditTabInput] = useState("");
@@ -496,22 +484,18 @@ export default function AllOutfitsPage() {
     if (storedSimpleTabs) {
       try { setSimpleTabs(JSON.parse(storedSimpleTabs)); } catch (e) {}
     }
-    const storedCustomEvents = localStorage.getItem('customEvents');
-    if (storedCustomEvents) {
-      try { setCustomEvents(JSON.parse(storedCustomEvents)); } catch (e) {}
-    }
   }, []);
 
-  // Merge default events, user-added custom events, and any event names already in the DB
-  const allPredefinedEvents = useMemo(() => {
-    const dbEvents = outfits
+  // Merge Dashboard events with any event names already stored in event_items
+  const allAvailableEventsList = useMemo(() => {
+    const outfitEventNames = outfits
       .filter(o => o.category !== 'Shopping' && o.event_name.toLowerCase() !== 'general')
       .map(o => toTitleCase(o.event_name));
 
     const seen = new Set<string>();
     const combined: string[] = [];
 
-    for (const ev of [...DEFAULT_PREDEFINED_EVENTS, ...customEvents, ...dbEvents]) {
+    for (const ev of [...dashboardEvents, ...outfitEventNames]) {
       const formatted = toTitleCase(ev);
       const key = formatted.toLowerCase();
       if (formatted && key !== 'general' && !seen.has(key)) {
@@ -520,12 +504,27 @@ export default function AllOutfitsPage() {
       }
     }
     return combined;
-  }, [customEvents, outfits]);
+  }, [dashboardEvents, outfits]);
 
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Fetch Option Tabs (Shopping Categories)
+      // 1. Fetch Dashboard Events (same logic as Dashboard page.tsx)
+      const { data: eventsData } = await supabase.from('events').select('*');
+      if (eventsData) {
+        const dbEventLinks = eventsData.map((evt: any) => evt.link);
+        const untouchedDefaults = defaultEvents.filter(evt => !dbEventLinks.includes(evt.link));
+        const combinedEvents = [...untouchedDefaults, ...eventsData].sort((a, b) => {
+          const dateA = a.date || "9999-12-31";
+          const dateB = b.date || "9999-12-31";
+          return dateA.localeCompare(dateB);
+        });
+        setDashboardEvents(
+          Array.from(new Set(combinedEvents.map((evt: any) => toTitleCase(evt.name))))
+        );
+      }
+
+      // 2. Fetch Option Tabs (Shopping Categories)
       const { data: tabsData } = await supabase.from('option_tabs').select('*').order('created_at');
       const tabLabelMap = new Map();
       if (tabsData) {
@@ -533,7 +532,7 @@ export default function AllOutfitsPage() {
         tabsData.forEach(tab => tabLabelMap.set(tab.id, tab.label));
       }
 
-      // 2. Fetch everything
+      // 3. Fetch all outfits, links, and notes
       const { data, error } = await supabase
         .from('event_items')
         .select('*')
@@ -681,35 +680,6 @@ export default function AllOutfitsPage() {
     setNewTabName("");
     setNewTabType('events');
     setShowAddTabModal(false);
-  };
-
-  const confirmAddCustomEvent = () => {
-    const formatted = toTitleCase(newEventName);
-    if (!formatted || formatted.toLowerCase() === 'general') return;
-
-    // Persist to customEvents so it appears in the predefined list across all tabs
-    setCustomEvents(prev => {
-      const exists = prev.some(e => e.toLowerCase() === formatted.toLowerCase());
-      if (exists) return prev;
-      const updated = [...prev, formatted];
-      localStorage.setItem('customEvents', JSON.stringify(updated));
-      return updated;
-    });
-
-    // Immediately add the new event section to the currently active tab
-    setSelectedTabEvents(prev => {
-      const current = prev[activeTab] || [];
-      if (current.some(e => e.toLowerCase() === formatted.toLowerCase())) {
-        return prev;
-      }
-      return {
-        ...prev,
-        [activeTab]: [...current, formatted]
-      };
-    });
-
-    setNewEventName("");
-    setShowAddEventModal(false);
   };
 
   const handleRenameTab = async (oldName: string) => {
@@ -878,10 +848,11 @@ export default function AllOutfitsPage() {
           .in('category', tabCategories)
           .or('event_name.is.null,event_name.eq.,event_name.eq.general');
       } else {
+        const slugName = sectionName.toLowerCase().replace(/\s+/g, '-');
         await supabase
           .from('event_items')
           .delete()
-          .in('event_name', [sectionName, sectionName.toLowerCase()])
+          .in('event_name', [sectionName, sectionName.toLowerCase(), slugName])
           .in('category', tabCategories);
       }
 
@@ -1140,8 +1111,8 @@ export default function AllOutfitsPage() {
 
             if (!isSimpleTab) {
               eventsForThisTab.sort((a, b) => {
-                const indexA = allPredefinedEvents.findIndex(e => e.toLowerCase() === a.toLowerCase());
-                const indexB = allPredefinedEvents.findIndex(e => e.toLowerCase() === b.toLowerCase());
+                const indexA = allAvailableEventsList.findIndex(e => e.toLowerCase() === a.toLowerCase());
+                const indexB = allAvailableEventsList.findIndex(e => e.toLowerCase() === b.toLowerCase());
                 if (indexA !== -1 && indexB !== -1) return indexA - indexB;
                 if (indexA !== -1) return -1;
                 if (indexB !== -1) return 1;
@@ -1149,7 +1120,7 @@ export default function AllOutfitsPage() {
               });
             }
 
-            const availableEvents = allPredefinedEvents.filter(
+            const availableEvents = allAvailableEventsList.filter(
               e => !eventsForThisTab.some(existing => existing.toLowerCase() === e.toLowerCase())
             );
 
@@ -1158,7 +1129,7 @@ export default function AllOutfitsPage() {
                 {eventsForThisTab.length === 0 ? (
                   <div className="text-center py-16 text-slate-400 border-2 border-dashed rounded-2xl bg-slate-50">
                     <FolderPlus className="w-10 h-10 mx-auto mb-3 text-slate-300" />
-                    No events added for "{activeTab}" yet. Select or create an event below to start building!
+                    No events added for "{activeTab}" yet. Select an event below to start building!
                   </div>
                 ) : (
                   eventsForThisTab.map(ev => (
@@ -1181,8 +1152,8 @@ export default function AllOutfitsPage() {
                 )}
 
                 {!isSimpleTab && (
-                  <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
-                    {availableEvents.length > 0 && (
+                  <div className="flex justify-center mt-6">
+                    {availableEvents.length > 0 ? (
                       <div className="relative group shadow-sm rounded-lg hover:shadow transition-all">
                         <select
                           className="appearance-none bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium py-2.5 pl-5 pr-10 rounded-lg outline-none cursor-pointer"
@@ -1209,15 +1180,9 @@ export default function AllOutfitsPage() {
                           <ChevronDown className="w-4 h-4" />
                         </div>
                       </div>
+                    ) : (
+                      <p className="text-sm text-slate-400 italic">All event sections added.</p>
                     )}
-
-                    <Button
-                      variant="outline"
-                      onClick={() => setShowAddEventModal(true)}
-                      className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 bg-white shadow-sm"
-                    >
-                      <Plus className="w-4 h-4 mr-1.5" /> Add New Event
-                    </Button>
                   </div>
                 )}
               </>
@@ -1225,42 +1190,6 @@ export default function AllOutfitsPage() {
           })()}
         </div>
       )}
-
-      {/* --- ADD CUSTOM EVENT MODAL --- */}
-      <Dialog open={showAddEventModal} onOpenChange={setShowAddEventModal}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add New Event</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <p className="text-xs text-slate-500">
-              This event will be added to "{activeTab}" and saved to your events list for all other tabs.
-            </p>
-            <div>
-              <label className="text-sm font-semibold text-slate-600 block mb-1">Event Name</label>
-              <input
-                type="text"
-                value={newEventName}
-                onChange={(e) => setNewEventName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && confirmAddCustomEvent()}
-                placeholder="e.g., Cocktail, Engagement, After Party..."
-                className="w-full border p-2.5 rounded-lg outline-none text-sm focus:border-emerald-500"
-                autoFocus
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 mt-4">
-            <Button variant="ghost" onClick={() => setShowAddEventModal(false)}>Cancel</Button>
-            <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
-              disabled={!newEventName.trim()}
-              onClick={confirmAddCustomEvent}
-            >
-              Add Event
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* --- ADD CATEGORY TAB MODAL --- */}
       <Dialog open={showAddTabModal} onOpenChange={setShowAddTabModal}>
@@ -1293,7 +1222,7 @@ export default function AllOutfitsPage() {
                   />
                   <div>
                     <div className="font-medium text-slate-800">Organize by Events</div>
-                    <div className="text-xs text-slate-500 mt-0.5">Includes predefined &amp; custom event sections (Puja, Haldi, Reception, etc.)</div>
+                    <div className="text-xs text-slate-500 mt-0.5">Includes all events from your Dashboard (Puja, Haldi, Reception, etc.)</div>
                   </div>
                 </label>
                 <label className="flex items-start gap-3 cursor-pointer p-3 border rounded-lg hover:bg-slate-50 transition-colors">
