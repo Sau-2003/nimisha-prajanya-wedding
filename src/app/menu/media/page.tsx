@@ -214,6 +214,36 @@ export default function MenuMediaPage() {
     }
   };
 
+  const handleDownload = async (item: MediaItem) => {
+    try {
+      const response = await fetch(item.file_url);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+
+      const ext =
+        item.file_path?.split(".").pop()?.toLowerCase() ||
+        item.file_url.split(".").pop()?.split("?")[0]?.toLowerCase() ||
+        "";
+
+      const cleanBase = (item.caption?.trim() || "file").replace(/[\\/:*?"<>|]/g, "_");
+      const fileName =
+        ext && !cleanBase.toLowerCase().endsWith(`.${ext}`)
+          ? `${cleanBase}.${ext}`
+          : cleanBase;
+
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      console.error("Download failed:", err);
+      window.open(item.file_url, "_blank", "noopener,noreferrer");
+    }
+  };
+
   const filteredItems = useMemo(() => {
     return mediaItems.filter((item) => {
       if (typeFilter !== "all" && item.file_type !== typeFilter) return false;
@@ -447,13 +477,13 @@ export default function MenuMediaPage() {
         <p className="text-xs text-slate-500">
           Preview is not available for this file type.
         </p>
-        <a
-          href={item.file_url}
-          download={item.caption || "file"}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors"
+        <button
+          type="button"
+          onClick={() => handleDownload(item)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors cursor-pointer"
         >
           <Download className="w-4 h-4" /> Download File
-        </a>
+        </button>
       </div>
     );
   };
@@ -783,14 +813,14 @@ export default function MenuMediaPage() {
                   <ExternalLink className="w-4 h-4" />
                 </a>
               ) : (
-                <a
-                  href={activePreviewItem.file_url}
-                  download={activePreviewItem.caption || "file"}
-                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
+                <button
+                  type="button"
+                  onClick={() => handleDownload(activePreviewItem)}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
                   title="Download"
                 >
                   <Download className="w-4 h-4" />
-                </a>
+                </button>
               )}
               <button
                 type="button"
