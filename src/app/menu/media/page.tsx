@@ -7,11 +7,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   ArrowLeft, Upload, FileText, Image as ImageIcon, Film, Music, File as FileIcon,
   Trash2, Edit2, Check, X, Loader2, Search, FolderOpen,
-  ChevronLeft, ChevronRight, Download, Eye
+  ChevronLeft, ChevronRight, Download, Eye, Link as LinkIcon, ExternalLink
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
-type MediaCategory = "image" | "pdf" | "video" | "audio" | "other";
+type MediaCategory = "image" | "pdf" | "video" | "audio" | "link" | "other";
 
 interface MediaItem {
   id: string;
@@ -47,10 +47,16 @@ export default function MenuMediaPage() {
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // File upload states
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [caption, setCaption] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Link upload states
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkCaption, setLinkCaption] = useState("");
+  const [isSavingLink, setIsSavingLink] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | MediaCategory>("all");
@@ -107,13 +113,15 @@ export default function MenuMediaPage() {
         .from("menu_media")
         .getPublicUrl(filePath);
 
+      const trimmedCaption = caption.trim();
+
       const { error: dbError } = await supabase.from("menu_media").insert({
-        file_name: selectedFile.name,
+        file_name: trimmedCaption || "",
         file_url: publicUrl,
         file_path: filePath,
         file_type: detectFileType(selectedFile),
         mime_type: selectedFile.type || null,
-        caption: caption.trim() || null,
+        caption: trimmedCaption || null,
       });
 
       if (dbError) {
@@ -130,10 +138,49 @@ export default function MenuMediaPage() {
     }
   };
 
+  const handleAddLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkUrl.trim()) return;
+
+    setIsSavingLink(true);
+    try {
+      let formattedUrl = linkUrl.trim();
+      if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
+        formattedUrl = `https://${formattedUrl}`;
+      }
+
+      const trimmedCaption = linkCaption.trim();
+
+      const { error } = await supabase.from("menu_media").insert({
+        file_name: trimmedCaption || "",
+        file_url: formattedUrl,
+        file_path: "",
+        file_type: "link",
+        mime_type: null,
+        caption: trimmedCaption || null,
+      });
+
+      if (error) {
+        console.error("DB insert error:", error);
+        alert(`Failed to save link: ${error.message}`);
+      } else {
+        setLinkUrl("");
+        setLinkCaption("");
+        await fetchMedia();
+      }
+    } finally {
+      setIsSavingLink(false);
+    }
+  };
+
   const handleSaveCaption = async (id: string) => {
+    const trimmed = editCaption.trim();
     const { error } = await supabase
       .from("menu_media")
-      .update({ caption: editCaption.trim() || null })
+      .update({
+        caption: trimmed || null,
+        file_name: trimmed || "",
+      })
       .eq("id", id);
 
     if (error) {
@@ -172,9 +219,9 @@ export default function MenuMediaPage() {
       if (typeFilter !== "all" && item.file_type !== typeFilter) return false;
       if (searchQuery.trim() !== "") {
         const q = searchQuery.toLowerCase();
-        const matchesName = item.file_name.toLowerCase().includes(q);
         const matchesCaption = (item.caption || "").toLowerCase().includes(q);
-        return matchesName || matchesCaption;
+        const matchesUrl = item.file_type === "link" && item.file_url.toLowerCase().includes(q);
+        return matchesCaption || matchesUrl;
       }
       return true;
     });
@@ -228,7 +275,7 @@ export default function MenuMediaPage() {
         >
           <img
             src={item.file_url}
-            alt={item.caption || item.file_name}
+            alt={item.caption || "Saved image"}
             className="w-full h-full object-cover hover:scale-105 transition-transform duration-200"
           />
         </button>
@@ -271,6 +318,25 @@ export default function MenuMediaPage() {
       );
     }
 
+    if (item.file_type === "link") {
+      return (
+        <a
+          href={item.file_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full h-48 bg-emerald-50/40 hover:bg-emerald-50 transition-colors flex flex-col items-center justify-center gap-2 p-5 text-center"
+        >
+          <LinkIcon className="w-10 h-10 text-emerald-600" />
+          <span className="text-xs font-medium text-emerald-700 uppercase tracking-wider flex items-center gap-1">
+            Open Link <ExternalLink className="w-3 h-3" />
+          </span>
+          <span className="text-xs text-slate-500 break-all line-clamp-2 max-w-full">
+            {item.file_url}
+          </span>
+        </a>
+      );
+    }
+
     const Icon = item.file_type === "pdf" ? FileText : FileIcon;
     return (
       <button
@@ -292,7 +358,7 @@ export default function MenuMediaPage() {
         <img
           key={item.id}
           src={item.file_url}
-          alt={item.caption || item.file_name}
+          alt={item.caption || "Saved image"}
           className="max-h-[75vh] max-w-full object-contain rounded-lg shadow-2xl select-none"
         />
       );
@@ -315,7 +381,7 @@ export default function MenuMediaPage() {
         <iframe
           key={item.id}
           src={item.file_url}
-          title={item.file_name}
+          title={item.caption || "PDF Preview"}
           className="w-full h-[75vh] bg-white rounded-lg shadow-2xl border-0"
         />
       );
@@ -330,10 +396,39 @@ export default function MenuMediaPage() {
           <div className="p-4 rounded-full bg-emerald-100 text-emerald-700">
             <Music className="w-12 h-12" />
           </div>
-          <p className="text-sm font-semibold text-slate-800 text-center break-all">
-            {item.file_name}
-          </p>
+          {item.caption && (
+            <p className="text-sm font-semibold text-slate-800 text-center break-words">
+              {item.caption}
+            </p>
+          )}
           <audio src={item.file_url} controls autoPlay className="w-full" />
+        </div>
+      );
+    }
+
+    if (item.file_type === "link") {
+      return (
+        <div
+          key={item.id}
+          className="bg-white rounded-xl p-8 w-full max-w-md flex flex-col items-center gap-4 shadow-2xl text-center"
+        >
+          <div className="p-4 rounded-full bg-emerald-100 text-emerald-700">
+            <LinkIcon className="w-12 h-12" />
+          </div>
+          {item.caption && (
+            <p className="text-base font-semibold text-slate-800 break-words">
+              {item.caption}
+            </p>
+          )}
+          <p className="text-xs text-slate-500 break-all">{item.file_url}</p>
+          <a
+            href={item.file_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors"
+          >
+            <ExternalLink className="w-4 h-4" /> Open Link
+          </a>
         </div>
       );
     }
@@ -346,13 +441,15 @@ export default function MenuMediaPage() {
         <div className="p-4 rounded-full bg-slate-100 text-emerald-700">
           <FileIcon className="w-12 h-12" />
         </div>
-        <p className="text-sm font-semibold text-slate-800 break-all">{item.file_name}</p>
+        {item.caption && (
+          <p className="text-sm font-semibold text-slate-800 break-words">{item.caption}</p>
+        )}
         <p className="text-xs text-slate-500">
           Preview is not available for this file type.
         </p>
         <a
           href={item.file_url}
-          download={item.file_name}
+          download={item.caption || "file"}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors"
         >
           <Download className="w-4 h-4" /> Download File
@@ -374,62 +471,110 @@ export default function MenuMediaPage() {
           </Link>
           <h1 className="font-serif text-3xl font-bold text-emerald-900 flex items-center gap-3">
             <FolderOpen className="w-8 h-8 text-emerald-600" />
-            Saved Media 
+            Saved Media
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Save menu PDFs, reference photos, videos, audio notes, or any other files with captions.
+            Save menu PDFs, reference photos, videos, audio notes, links, or any other files.
           </p>
         </div>
       </div>
 
-      {/* Upload Form */}
-      <form
-        onSubmit={handleUpload}
-        className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4"
-      >
-        <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wider">
-          Upload New Media
-        </h2>
+      {/* Upload Media & Add Link Box */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-5">
+        {/* Upload File Form */}
+        <form onSubmit={handleUpload} className="space-y-3">
+          <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wider">
+            Upload Media / File
+          </h2>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <div className="md:col-span-5">
-            <label className="flex items-center justify-between gap-2 px-3 py-2.5 border border-dashed border-emerald-400 rounded-lg bg-emerald-50/30 hover:bg-emerald-50 cursor-pointer transition-colors">
-              <div className="flex items-center gap-2 min-w-0">
-                <Upload className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="text-sm text-slate-700 truncate">
-                  {selectedFile ? selectedFile.name : "Choose PDF, image, video, or any file..."}
-                </span>
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            <div className="md:col-span-5">
+              <label className="flex items-center justify-between gap-2 px-3 py-2.5 border border-dashed border-emerald-400 rounded-lg bg-emerald-50/30 hover:bg-emerald-50 cursor-pointer transition-colors">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Upload className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="text-sm text-slate-700 truncate">
+                    {selectedFile ? selectedFile.name : "Choose PDF, image, video, or any file..."}
+                  </span>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                  disabled={isUploading}
+                />
+                {selectedFile && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setSelectedFile(null);
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    className="text-slate-400 hover:text-red-500"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </label>
+            </div>
+
+            <div className="md:col-span-5">
               <input
-                ref={fileInputRef}
-                type="file"
-                className="hidden"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                type="text"
+                placeholder="Caption (optional)..."
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
                 disabled={isUploading}
+                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
-              {selectedFile && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setSelectedFile(null);
-                    if (fileInputRef.current) fileInputRef.current.value = "";
-                  }}
-                  className="text-slate-400 hover:text-red-500"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </label>
+            </div>
+
+            <div className="md:col-span-2">
+              <Button
+                type="submit"
+                disabled={!selectedFile || isUploading}
+                className="w-full bg-emerald-700 hover:bg-emerald-800 text-white h-[42px] disabled:opacity-50"
+              >
+                {isUploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Saving...
+                  </>
+                ) : (
+                  "Save Media"
+                )}
+              </Button>
+            </div>
+          </div>
+        </form>
+
+        {/* Divider */}
+        <div className="relative flex items-center">
+          <div className="flex-grow border-t border-slate-200" />
+          <span className="mx-3 text-xs font-semibold text-slate-400 uppercase">OR Add Link</span>
+          <div className="flex-grow border-t border-slate-200" />
+        </div>
+
+        {/* Add Link Form */}
+        <form onSubmit={handleAddLink} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          <div className="md:col-span-5">
+            <input
+              type="text"
+              placeholder="Paste link URL (e.g., https://...)"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              disabled={isSavingLink}
+              className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
           </div>
 
           <div className="md:col-span-5">
             <input
               type="text"
-              placeholder="Add a caption or note (optional)..."
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              disabled={isUploading}
+              placeholder="Caption (optional)..."
+              value={linkCaption}
+              onChange={(e) => setLinkCaption(e.target.value)}
+              disabled={isSavingLink}
               className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
@@ -437,20 +582,23 @@ export default function MenuMediaPage() {
           <div className="md:col-span-2">
             <Button
               type="submit"
-              disabled={!selectedFile || isUploading}
-              className="w-full bg-emerald-700 hover:bg-emerald-800 text-white h-[42px] disabled:opacity-50"
+              variant="outline"
+              disabled={!linkUrl.trim() || isSavingLink}
+              className="w-full border-emerald-600 text-emerald-700 hover:bg-emerald-50 h-[42px] disabled:opacity-50"
             >
-              {isUploading ? (
+              {isSavingLink ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Saving...
                 </>
               ) : (
-                "Save Media"
+                <>
+                  <LinkIcon className="w-4 h-4 mr-1.5" /> Save Link
+                </>
               )}
             </Button>
           </div>
-        </div>
-      </form>
+        </form>
+      </div>
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -458,7 +606,7 @@ export default function MenuMediaPage() {
           <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Search by file name or caption..."
+            placeholder="Search by caption or link..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-8 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500"
@@ -474,7 +622,7 @@ export default function MenuMediaPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["all", "image", "pdf", "video", "audio", "other"] as const).map((type) => (
+          {(["all", "image", "pdf", "video", "audio", "link", "other"] as const).map((type) => (
             <button
               key={type}
               onClick={() => {
@@ -500,7 +648,7 @@ export default function MenuMediaPage() {
         <div className="py-16 text-center bg-white border border-slate-200 rounded-xl text-slate-400 text-sm italic">
           {searchQuery || typeFilter !== "all"
             ? "No media matches your filter."
-            : "No media saved yet. Upload a PDF, image, video, or any file above."}
+            : "No media saved yet. Upload a file or add a link above."}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -517,25 +665,9 @@ export default function MenuMediaPage() {
                 </div>
 
                 <div className="p-4 flex flex-col flex-1 justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewIndex(index)}
-                        className="text-sm font-semibold text-slate-800 hover:text-emerald-700 truncate flex items-center gap-1.5 text-left cursor-pointer"
-                        title={item.file_name}
-                      >
-                        {item.file_type === "image" && <ImageIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                        {item.file_type === "pdf" && <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                        {item.file_type === "video" && <Film className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                        {item.file_type === "audio" && <Music className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                        {item.file_type === "other" && <FileIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                        <span className="truncate">{item.file_name}</span>
-                      </button>
-                    </div>
-
+                  <div>
                     {isEditing ? (
-                      <div className="flex items-center gap-1.5 pt-1">
+                      <div className="flex items-center gap-1.5">
                         <input
                           autoFocus
                           type="text"
@@ -545,7 +677,7 @@ export default function MenuMediaPage() {
                             if (e.key === "Enter") handleSaveCaption(item.id);
                             if (e.key === "Escape") setEditingId(null);
                           }}
-                          placeholder="Enter caption..."
+                          placeholder="Enter caption (leave blank for none)..."
                           className="flex-1 px-2 py-1 text-xs border border-emerald-400 rounded focus:outline-none"
                         />
                         <button
@@ -563,21 +695,32 @@ export default function MenuMediaPage() {
                           <X className="w-4 h-4" />
                         </button>
                       </div>
-                    ) : (
-                      <p className="text-xs text-slate-600 whitespace-pre-wrap break-words">
-                        {item.caption || <span className="italic text-slate-400">No caption</span>}
+                    ) : item.caption ? (
+                      <p className="text-sm font-medium text-slate-800 whitespace-pre-wrap break-words">
+                        {item.caption}
                       </p>
-                    )}
+                    ) : null}
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewIndex(index)}
-                      className="text-xs font-medium text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> View
-                    </button>
+                    {item.file_type === "link" ? (
+                      <a
+                        href={item.file_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-medium text-emerald-700 hover:underline flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Open Link
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewIndex(index)}
+                        className="text-xs font-medium text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View
+                      </button>
+                    )}
 
                     <div className="flex items-center gap-1">
                       <button
@@ -593,7 +736,7 @@ export default function MenuMediaPage() {
                       <button
                         onClick={() => setItemToDelete(item)}
                         className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
-                        title="Delete File"
+                        title="Delete"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -621,18 +764,34 @@ export default function MenuMediaPage() {
               <span className="text-xs font-medium bg-white/15 px-2.5 py-1 rounded-full shrink-0">
                 {previewIndex + 1} / {filteredItems.length}
               </span>
-              <span className="text-sm font-medium truncate">{activePreviewItem.file_name}</span>
+              {activePreviewItem.caption && (
+                <span className="text-sm font-medium truncate">
+                  {activePreviewItem.caption}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={activePreviewItem.file_url}
-                download={activePreviewItem.file_name}
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-                title="Download"
-              >
-                <Download className="w-4 h-4" />
-              </a>
+              {activePreviewItem.file_type === "link" ? (
+                <a
+                  href={activePreviewItem.file_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
+                  title="Open Link"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              ) : (
+                <a
+                  href={activePreviewItem.file_url}
+                  download={activePreviewItem.caption || "file"}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
+                  title="Download"
+                >
+                  <Download className="w-4 h-4" />
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setPreviewIndex(null)}
@@ -698,13 +857,14 @@ export default function MenuMediaPage() {
           </DialogHeader>
           <div className="py-2">
             <p className="text-sm text-slate-600">
-              Are you sure you want to delete <strong>{itemToDelete?.file_name}</strong>? This action cannot be undone.
+              Are you sure you want to delete{" "}
+              <strong>{itemToDelete?.caption || "this item"}</strong>? This action cannot be undone.
             </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setItemToDelete(null)}>Cancel</Button>
             <Button className="bg-red-500 hover:bg-red-600 text-white" onClick={confirmDelete}>
-              Delete File
+              Delete
             </Button>
           </div>
         </DialogContent>
