@@ -374,7 +374,7 @@ export default function MenuMediaPage() {
           </Link>
           <h1 className="font-serif text-3xl font-bold text-emerald-900 flex items-center gap-3">
             <FolderOpen className="w-8 h-8 text-emerald-600" />
-            Saved Media & Files
+            Saved Media 
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Save menu PDFs, reference photos, videos, audio notes, or any other files with captions.

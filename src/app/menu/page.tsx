@@ -432,20 +432,20 @@ export default function MenuPage() {
 
       {/* Menu Tabs Section */}
       <div className="mb-8">
-        <div className="flex flex-wrap items-center gap-2 mb-2">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 mb-2">
           <button 
             type="button"
             onClick={handleAddTab}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 border-dashed rounded-lg transition-colors shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-sm cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4 text-slate-500" /> Add Menu Tab
+            <Plus className="w-4 h-4 text-emerald-600 shrink-0" /> Add Menu Tab
           </button>
 
           <Link
             href="/menu/media"
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-sm"
+            className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-sm whitespace-nowrap"
           >
-            <FolderOpen className="w-4 h-4 text-emerald-600" /> Saved Media & Files
+            <FolderOpen className="w-4 h-4 text-emerald-600 shrink-0" /> Saved Media & Files
           </Link>
         </div>
 
