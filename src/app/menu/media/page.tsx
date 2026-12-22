@@ -13,6 +13,17 @@ import { supabase } from "@/lib/supabase";
 
 type MediaCategory = "image" | "pdf" | "video" | "audio" | "link" | "other";
 
+const TYPE_ORDER: MediaCategory[] = ["image", "pdf", "video", "audio", "link", "other"];
+
+const TYPE_LABELS: Record<MediaCategory, string> = {
+  image: "Images",
+  pdf: "PDFs",
+  video: "Videos",
+  audio: "Audio",
+  link: "Links",
+  other: "Other",
+};
+
 interface MediaItem {
   id: string;
   file_name: string;
@@ -245,16 +256,18 @@ export default function MenuMediaPage() {
   };
 
   const filteredItems = useMemo(() => {
-    return mediaItems.filter((item) => {
-      if (typeFilter !== "all" && item.file_type !== typeFilter) return false;
-      if (searchQuery.trim() !== "") {
-        const q = searchQuery.toLowerCase();
-        const matchesCaption = (item.caption || "").toLowerCase().includes(q);
-        const matchesUrl = item.file_type === "link" && item.file_url.toLowerCase().includes(q);
-        return matchesCaption || matchesUrl;
-      }
-      return true;
-    });
+    return mediaItems
+      .filter((item) => {
+        if (typeFilter !== "all" && item.file_type !== typeFilter) return false;
+        if (searchQuery.trim() !== "") {
+          const q = searchQuery.toLowerCase();
+          const matchesCaption = (item.caption || "").toLowerCase().includes(q);
+          const matchesUrl = item.file_type === "link" && item.file_url.toLowerCase().includes(q);
+          return matchesCaption || matchesUrl;
+        }
+        return true;
+      })
+      .sort((a, b) => TYPE_ORDER.indexOf(a.file_type) - TYPE_ORDER.indexOf(b.file_type));
   }, [mediaItems, typeFilter, searchQuery]);
 
   const activePreviewItem =
@@ -865,13 +878,22 @@ export default function MenuMediaPage() {
             )}
           </div>
 
-          {/* Bottom Caption */}
+          {/* Bottom Tag, Section & Caption */}
           <div
-            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            className="max-w-3xl w-full mx-auto flex flex-col items-center gap-2 text-center min-h-[24px]"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-semibold bg-emerald-600/80 text-white px-3 py-1 rounded-full">
+                Saved Media
+              </span>
+              <span className="text-xs font-medium bg-white/15 text-white/90 px-3 py-1 rounded-full">
+                {TYPE_LABELS[activePreviewItem.file_type]}
+              </span>
+            </div>
+
             {activePreviewItem.caption && (
-              <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block">
+              <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block break-words hyphens-auto">
                 {activePreviewItem.caption}
               </p>
             )}

@@ -156,34 +156,40 @@ export default function OutfitPage() {
   }, [outfitItems, activeTab]);
 
   // All image items in the currently active tab (excluding links and notes)
-  const activePhotos = useMemo(() => {
-    return activeItems.filter(
-      (item) => item.item_type === "image" && Boolean(item.content)
+  // All image items ordered visually by tab (tag)
+  const allPhotos = useMemo(() => {
+    return allTabs.flatMap((tab) =>
+      outfitItems
+        .filter(
+          (item) =>
+            item.category === `outfit_${tab}` &&
+            item.item_type === "image" &&
+            Boolean(item.content)
+        )
+        .map((item) => ({ ...item, tabName: tab }))
     );
-  }, [activeItems]);
+  }, [allTabs, outfitItems]);
 
   const activePreviewItem =
-    previewIndex !== null && activePhotos[previewIndex]
-      ? activePhotos[previewIndex]
+    previewIndex !== null && allPhotos[previewIndex]
+      ? allPhotos[previewIndex]
       : null;
 
   const handleImageClick = (item: OutfitItem) => {
-    const idx = activePhotos.findIndex((p) => p.id === item.id);
+    const idx = allPhotos.findIndex((p) => p.id === item.id);
     if (idx !== -1) setPreviewIndex(idx);
   };
 
   const handlePrevPhoto = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (previewIndex === null || activePhotos.length <= 1) return;
-    setPreviewIndex(
-      (previewIndex - 1 + activePhotos.length) % activePhotos.length
-    );
+    if (previewIndex === null || allPhotos.length <= 1) return;
+    setPreviewIndex((previewIndex - 1 + allPhotos.length) % allPhotos.length);
   };
 
   const handleNextPhoto = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (previewIndex === null || activePhotos.length <= 1) return;
-    setPreviewIndex((previewIndex + 1) % activePhotos.length);
+    if (previewIndex === null || allPhotos.length <= 1) return;
+    setPreviewIndex((previewIndex + 1) % allPhotos.length);
   };
 
   // Keyboard arrow navigation + Escape to close
@@ -191,15 +197,15 @@ export default function OutfitPage() {
     if (previewIndex === null) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" && activePhotos.length > 1) {
+      if (e.key === "ArrowLeft" && allPhotos.length > 1) {
         setPreviewIndex((prev) =>
           prev === null
             ? null
-            : (prev - 1 + activePhotos.length) % activePhotos.length
+            : (prev - 1 + allPhotos.length) % allPhotos.length
         );
-      } else if (e.key === "ArrowRight" && activePhotos.length > 1) {
+      } else if (e.key === "ArrowRight" && allPhotos.length > 1) {
         setPreviewIndex((prev) =>
-          prev === null ? null : (prev + 1) % activePhotos.length
+          prev === null ? null : (prev + 1) % allPhotos.length
         );
       } else if (e.key === "Escape") {
         setPreviewIndex(null);
@@ -208,7 +214,7 @@ export default function OutfitPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [previewIndex, activePhotos.length]);
+  }, [previewIndex, allPhotos.length]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1089,7 +1095,7 @@ export default function OutfitPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <span className="text-xs font-medium bg-white/15 px-2.5 py-1 rounded-full">
-              {previewIndex + 1} / {activePhotos.length}
+              {previewIndex + 1} / {allPhotos.length}
             </span>
             <button
               type="button"
@@ -1103,7 +1109,7 @@ export default function OutfitPage() {
 
           {/* Center Image with Left/Right Arrows */}
           <div className="relative flex-1 flex items-center justify-center my-4 max-w-6xl w-full mx-auto min-h-0">
-            {activePhotos.length > 1 && (
+            {allPhotos.length > 1 && (
               <button
                 type="button"
                 onClick={handlePrevPhoto}
@@ -1126,7 +1132,7 @@ export default function OutfitPage() {
               />
             </div>
 
-            {activePhotos.length > 1 && (
+            {allPhotos.length > 1 && (
               <button
                 type="button"
                 onClick={handleNextPhoto}
@@ -1138,11 +1144,20 @@ export default function OutfitPage() {
             )}
           </div>
 
-          {/* Bottom Caption */}
+          {/* Bottom Tag, Section & Caption */}
           <div
-            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            className="max-w-3xl w-full mx-auto flex flex-col items-center gap-2 text-center min-h-[24px]"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-semibold bg-emerald-600/80 text-white px-3 py-1 rounded-full">
+                {activePreviewItem.tabName}
+              </span>
+              <span className="text-xs font-medium bg-white/15 text-white/90 px-3 py-1 rounded-full capitalize">
+                {rawName}
+              </span>
+            </div>
+
             {activePreviewItem.text &&
               activePreviewItem.text !== "Outfit Image" && (
                 <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block break-words hyphens-auto">

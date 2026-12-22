@@ -73,6 +73,9 @@ export default function OptionsPage() {
 
   const activePreviewItem =
     previewIndex !== null && photoItems[previewIndex] ? photoItems[previewIndex] : null;
+  
+  const activeTabLabel =
+    tabs.find((t) => t.id === activeTab)?.label || activeTab;
 
   const handlePrevPhoto = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -711,16 +714,27 @@ export default function OptionsPage() {
             )}
           </div>
 
-          {/* Bottom Caption */}
+          {/* Bottom Tag, Section & Caption */}
           <div
-            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            className="max-w-3xl w-full mx-auto flex flex-col items-center gap-2 text-center min-h-[24px]"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-semibold bg-emerald-600/80 text-white px-3 py-1 rounded-full">
+                Shopping
+              </span>
+              {activeTabLabel && (
+                <span className="text-xs font-medium bg-white/15 text-white/90 px-3 py-1 rounded-full capitalize">
+                  {activeTabLabel}
+                </span>
+              )}
+            </div>
+
             {activePreviewItem.caption &&
               !activePreviewItem.caption.toLowerCase().includes("untitled caption") &&
               !activePreviewItem.caption.toLowerCase().includes("option choice") &&
               !activePreviewItem.caption.toLowerCase().includes("outfit image") && (
-                <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block">
+                <p className="text-sm text-white/90 bg-white/10 px-4 py-2 rounded-lg inline-block break-words hyphens-auto">
                   {activePreviewItem.caption}
                 </p>
               )}

@@ -393,60 +393,6 @@ export default function AllOutfitsPage() {
   const [activeTab, setActiveTab] = useState<string>("Ideas");
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
-  // All image items in the currently active tab (excluding links and notes)
-  const activeTabPhotos = useMemo(() => {
-    return outfits.filter(
-      (o) =>
-        o.category.toLowerCase() === activeTab.toLowerCase() &&
-        o.item_type === "image" &&
-        Boolean(o.image_url)
-    );
-  }, [outfits, activeTab]);
-
-  const activePreviewItem =
-    previewIndex !== null && activeTabPhotos[previewIndex]
-      ? activeTabPhotos[previewIndex]
-      : null;
-
-  const handleImageClick = (outfit: ParsedOutfit) => {
-    const idx = activeTabPhotos.findIndex((p) => p.id === outfit.id);
-    if (idx !== -1) setPreviewIndex(idx);
-  };
-
-  const handlePrevPhoto = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (previewIndex === null || activeTabPhotos.length <= 1) return;
-    setPreviewIndex((previewIndex - 1 + activeTabPhotos.length) % activeTabPhotos.length);
-  };
-
-  const handleNextPhoto = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (previewIndex === null || activeTabPhotos.length <= 1) return;
-    setPreviewIndex((previewIndex + 1) % activeTabPhotos.length);
-  };
-
-  // Keyboard arrow navigation + Escape to close
-  useEffect(() => {
-    if (previewIndex === null) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" && activeTabPhotos.length > 1) {
-        setPreviewIndex((prev) =>
-          prev === null ? null : (prev - 1 + activeTabPhotos.length) % activeTabPhotos.length
-        );
-      } else if (e.key === "ArrowRight" && activeTabPhotos.length > 1) {
-        setPreviewIndex((prev) =>
-          prev === null ? null : (prev + 1) % activeTabPhotos.length
-        );
-      } else if (e.key === "Escape") {
-        setPreviewIndex(null);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [previewIndex, activeTabPhotos.length]);
-
   // Add Category Modal States
   const [showAddTabModal, setShowAddTabModal] = useState(false);
   const [newTabName, setNewTabName] = useState("");
@@ -505,6 +451,93 @@ export default function AllOutfitsPage() {
     }
     return combined;
   }, [dashboardEvents, outfits]);
+
+  // Build photo list in the exact visual order: Active Tab (Tag) -> Sections -> Photos
+  const activeTabPhotos = useMemo(() => {
+    const tabPhotos = outfits.filter(
+      (o) =>
+        o.category.toLowerCase() === activeTab.toLowerCase() &&
+        o.item_type === "image" &&
+        Boolean(o.image_url)
+    );
+
+    if (activeTab === "Shopping") {
+      return optionTabs.flatMap((tab) =>
+        tabPhotos.filter((o) => o.shopping_tab_id === tab.id)
+      );
+    }
+
+    const isSimpleTab = simpleTabs.includes(activeTab);
+    if (isSimpleTab) {
+      return tabPhotos.filter((o) => o.event_name.toLowerCase() === "general");
+    }
+
+    const sections = Array.from(
+      new Set([
+        ...tabPhotos.map((o) => o.event_name),
+        ...(selectedTabEvents[activeTab] || []),
+      ])
+    ).sort((a, b) => {
+      const indexA = allAvailableEventsList.findIndex(
+        (e) => e.toLowerCase() === a.toLowerCase()
+      );
+      const indexB = allAvailableEventsList.findIndex(
+        (e) => e.toLowerCase() === b.toLowerCase()
+      );
+      if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+      if (indexA !== -1) return -1;
+      if (indexB !== -1) return 1;
+      return a.localeCompare(b);
+    });
+
+    return sections.flatMap((sec) =>
+      tabPhotos.filter((o) => o.event_name.toLowerCase() === sec.toLowerCase())
+    );
+  }, [outfits, activeTab, optionTabs, simpleTabs, selectedTabEvents, allAvailableEventsList]);
+
+  const activePreviewItem =
+    previewIndex !== null && activeTabPhotos[previewIndex]
+      ? activeTabPhotos[previewIndex]
+      : null;
+
+  const handleImageClick = (outfit: ParsedOutfit) => {
+    const idx = activeTabPhotos.findIndex((p) => p.id === outfit.id);
+    if (idx !== -1) setPreviewIndex(idx);
+  };
+
+  const handlePrevPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (previewIndex === null || activeTabPhotos.length <= 1) return;
+    setPreviewIndex((previewIndex - 1 + activeTabPhotos.length) % activeTabPhotos.length);
+  };
+
+  const handleNextPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (previewIndex === null || activeTabPhotos.length <= 1) return;
+    setPreviewIndex((previewIndex + 1) % activeTabPhotos.length);
+  };
+
+  // Keyboard arrow navigation + Escape to close
+  useEffect(() => {
+    if (previewIndex === null) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" && activeTabPhotos.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev - 1 + activeTabPhotos.length) % activeTabPhotos.length
+        );
+      } else if (e.key === "ArrowRight" && activeTabPhotos.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev + 1) % activeTabPhotos.length
+        );
+      } else if (e.key === "Escape") {
+        setPreviewIndex(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [previewIndex, activeTabPhotos.length]);
 
   const fetchAllData = useCallback(async () => {
     setLoading(true);
@@ -1460,10 +1493,22 @@ export default function AllOutfitsPage() {
           </div>
 
           {/* Bottom Caption */}
+          {/* Bottom Tag, Section & Caption */}
           <div
-            className="max-w-3xl w-full mx-auto text-center min-h-[24px]"
+            className="max-w-3xl w-full mx-auto flex flex-col items-center gap-2 text-center min-h-[24px]"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-semibold bg-emerald-600/80 text-white px-3 py-1 rounded-full">
+                {activePreviewItem.category}
+              </span>
+              <span className="text-xs font-medium bg-white/15 text-white/90 px-3 py-1 rounded-full capitalize">
+                {simpleTabs.includes(activePreviewItem.category)
+                  ? `${activePreviewItem.category} Items`
+                  : activePreviewItem.event_name}
+              </span>
+            </div>
+
             {activePreviewItem.caption &&
               activePreviewItem.caption !== "Outfit Image" &&
               activePreviewItem.caption !== "Option Choice" && (
